@@ -1,3 +1,4 @@
+import { cannotDeleteForever } from './gmail/permanentDelete.js';
 import { notifyMessageRowsDeleted } from './messageRowsDeleted.js';
 import { query } from './db.js';
 import { rememberDroppedRows } from './movedRowCarry.js';
@@ -563,6 +564,7 @@ export async function applyBlockList(messages, account, imapManager) {
           imapManager._unguardMoveUid(account.id, msg.folder, msg.uid);
         }
       } else if (strategy.action === 'expunge') {
+        if (cannotDeleteForever(account, msg.folder, allTrashPaths)) continue; // Gmail empties its Trash itself
         await imapManager.setFlag(account, msg.uid, msg.folder, '\\Deleted', true);
         await query('UPDATE messages SET is_deleted = true WHERE id = $1', [msg.id]);
         const wasUnread = !(msg.isRead ?? msg.is_read);
@@ -804,6 +806,7 @@ async function applyAction(action, msg, account, imapManager, ruleId, resolverCa
           imapManager._unguardMoveUid(account.id, srcFolder, srcUid);
         }
       } else if (strategy.action === 'expunge') {
+        if (cannotDeleteForever(account, msg.folder, allTrashPaths)) return true; // Gmail empties its Trash itself
         if (msg.uid == null) return false;
         await imapManager.setFlag(account, msg.uid, msg.folder, '\\Deleted', true);
         await query('UPDATE messages SET is_deleted = true WHERE id = $1', [msg.id]);

@@ -19,7 +19,7 @@ import { noteRefreshFailure, refreshFailureFor } from '../services/accountErrorC
 
 const realFetch = globalThis.fetch;
 const ENV_KEYS = ['MS_CLIENT_ID', 'MS_CLIENT_SECRET', 'MS_TENANT_ID', 'MS_REDIRECT_URI', 'MS_BUILTIN_APP',
-  'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI'];
+  'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REDIRECT_URI', 'GOOGLE_TOKEN_URL_OVERRIDE', 'NODE_ENV'];
 
 // The accounts the signed-in user owns, by id.
 const ACCOUNTS = {
@@ -405,5 +405,82 @@ describe('repairing an account by signing in again', () => {
       result: { provider: 'microsoft', accountId: '11111111-1111-4111-8111-111111111111', email: 'Maria.Lopez@outlook.com', connection: 'connected' },
     });
     expect(writes()[0][1][5]).toBe('11111111-1111-4111-8111-111111111111');
+  });
+
+  it('requests gmail.modify scope on Google sign-in', async () => {
+    process.env.GOOGLE_CLIENT_ID = 'g-client';
+    process.env.GOOGLE_REDIRECT_URI = 'https://mail.example/oauth/google/callback';
+    const start = await realFetch(`${base}/oauth/google`, { redirect: 'manual' });
+    expect(start.status).toBe(302);
+    const redirectUrl = new URL(start.headers.get('location'));
+    expect(redirectUrl.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/gmail.modify openid email profile');
+  });
+
+  it('refuses Google sign-in when the user unticks Gmail permission on the consent screen', async () => {
+    process.env.GOOGLE_CLIENT_ID = 'g-client';
+    process.env.GOOGLE_CLIENT_SECRET = 'g-secret';
+    process.env.GOOGLE_REDIRECT_URI = 'https://mail.example/oauth/google/callback';
+    globalThis.fetch.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({
+        access_token: 'at', refresh_token: 'rt', expires_in: 3600, id_token: 'idt',
+        scope: 'openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile',
+      }),
+    }));
+    await realFetch(`${base}/oauth/google`, { redirect: 'manual' });
+    const cb = await realFetch(`${base}/oauth/google/callback?code=c&state=${session.oauthNonce}`, { redirect: 'manual' });
+    expect(cb.status).toBe(302);
+    const params = new URLSearchParams(cb.headers.get('location').slice(2));
+    expect(params.get('oauth_error')).toBe('MailFlow needs permission to read and send your Gmail. Sign in again and tick the Gmail box.');
+    expect(params.get('oauth_result')).toBe('1');
+    expect(await (await realFetch(`${base}/oauth/result`)).json()).toEqual({
+      result: {
+        error: 'gmail_scope_denied',
+        message: 'MailFlow needs permission to read and send your Gmail. Sign in again and tick the Gmail box.',
+      },
+    });
+    expect(writes()).toEqual([]);
+    expect(mocks.imapManager.connectAccount).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['gmail.modify', 'https://www.googleapis.com/auth/gmail.modify openid email profile'],
+    ['legacy mail.google.com', 'https://mail.google.com/ openid email profile'],
+    ['omitted scope', undefined],
+  ])('accepts Google token exchange with %s', async (_label, scope) => {
+    process.env.GOOGLE_CLIENT_ID = 'g-client';
+    process.env.GOOGLE_CLIENT_SECRET = 'g-secret';
+    process.env.GOOGLE_REDIRECT_URI = 'https://mail.example/oauth/google/callback';
+    signedInAs = 'maria@gmail.com';
+    globalThis.fetch.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({
+        access_token: 'at', refresh_token: 'rt', expires_in: 3600, id_token: 'idt',
+        ...(scope !== undefined ? { scope } : {}),
+      }),
+    }));
+    await realFetch(`${base}/oauth/google`, { redirect: 'manual' });
+    const cb = await realFetch(`${base}/oauth/google/callback?code=c&state=${session.oauthNonce}`, { redirect: 'manual' });
+    expect(cb.headers.get('location')).toBe('/?oauth_success=google&oauth_result=1');
+    expect(writes()).toHaveLength(1);
+  });
+
+  it('honors GOOGLE_TOKEN_URL_OVERRIDE in test/dev and ignores it in production', async () => {
+    process.env.GOOGLE_CLIENT_ID = 'g-client';
+    process.env.GOOGLE_CLIENT_SECRET = 'g-secret';
+    process.env.GOOGLE_REDIRECT_URI = 'https://mail.example/oauth/google/callback';
+    process.env.GOOGLE_TOKEN_URL_OVERRIDE = 'http://fake-google.test/token';
+    signedInAs = 'maria@gmail.com';
+
+    process.env.NODE_ENV = 'test';
+    await realFetch(`${base}/oauth/google`, { redirect: 'manual' });
+    await realFetch(`${base}/oauth/google/callback?code=c&state=${session.oauthNonce}`, { redirect: 'manual' });
+    expect(globalThis.fetch.mock.calls[0][0]).toBe('http://fake-google.test/token');
+
+    globalThis.fetch.mockClear();
+    process.env.NODE_ENV = 'production';
+    await realFetch(`${base}/oauth/google`, { redirect: 'manual' });
+    await realFetch(`${base}/oauth/google/callback?code=c&state=${session.oauthNonce}`, { redirect: 'manual' });
+    expect(globalThis.fetch.mock.calls[0][0]).toBe('https://oauth2.googleapis.com/token');
   });
 });

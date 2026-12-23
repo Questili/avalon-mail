@@ -35,6 +35,7 @@ import { SendLaterIcon } from './SendLater.jsx';
 import { describeAccountError, needsSignIn } from '../utils/accountErrors.js';
 import { holdUndoable, releaseUndoable, UNDO_COMMIT_DELAY_MS } from '../utils/undoableAction.js';
 import { holdRemoval } from '../utils/pendingDeletes.js';
+import { cannotEmptyFolder, emptyFolderConfirmMessage } from '../utils/gmailTrash.js';
 
 const ICONS = {
   snoozed: (
@@ -699,7 +700,7 @@ export default function Sidebar() {
     const name = folderDisplayNameForPath(folderPath, t, account?.folder_mappings, folders[accountId]);
     const accountLabel = account?.name || account?.email_address || '';
     setConfirmDialog({
-      message: t('sidebar.confirmEmpty', { name }),
+      message: emptyFolderConfirmMessage(account, folderPath, name, t, folders[accountId]),
       account: accountLabel,
       onConfirm: async () => {
         try {
@@ -832,12 +833,12 @@ export default function Sidebar() {
         action: () => isHidden ? unhideFolderFn(accountId, folderObj.path) : hideFolderFn(accountId, folderObj.path),
       },
       { separator: true },
-      {
+      ...(!cannotEmptyFolder(accountForFolder, folderObj, folders[accountId]) ? [{
         label: t('sidebar.folderMenu.empty'),
         icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>,
         action: () => handleEmptyFolder(accountId, folderObj.path),
         danger: true,
-      },
+      }] : []),
       {
         label: t('sidebar.folderMenu.delete'),
         icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>,

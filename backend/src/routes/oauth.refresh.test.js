@@ -9,7 +9,7 @@ vi.mock('../services/encryption.js', () => ({ encrypt: (v) => v, decrypt: (v) =>
 vi.mock('../services/microsoftBuiltinApp.js', () => ({ MAILFLOW_MS_CLIENT_ID: 'builtin-app-id' }));
 
 const { query } = await import('../services/db.js');
-const { refreshMicrosoftToken } = await import('./oauth.js');
+const { refreshMicrosoftToken, refreshGoogleToken } = await import('./oauth.js');
 
 const OK_TOKENS = { access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 3600 };
 const res = (ok, body) => ({ ok, json: async () => body });
@@ -279,5 +279,37 @@ describe('Microsoft token refresh: client identity', () => {
     await expect(refreshMicrosoftToken({ id: 'b7', oauth_refresh_token: 'rt', oauth_public_client: true }))
       .rejects.toMatchObject({ message: expect.stringMatching(/Microsoft integration not configured/), accountErrorCode: 'oauth_app_config' });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('Google token refresh — GOOGLE_TOKEN_URL_OVERRIDE', () => {
+  const savedNodeEnv = process.env.NODE_ENV;
+  beforeEach(() => {
+    query.mockReset().mockResolvedValue({ rows: [] });
+    process.env.GOOGLE_CLIENT_ID = 'g-client';
+    process.env.GOOGLE_CLIENT_SECRET = 'g-secret';
+    delete process.env.GOOGLE_TOKEN_URL_OVERRIDE;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    delete process.env.GOOGLE_TOKEN_URL_OVERRIDE;
+    if (savedNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = savedNodeEnv;
+  });
+
+  it('uses GOOGLE_TOKEN_URL_OVERRIDE in dev/test and falls back to Google in production', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(res(true, { access_token: 'new-gt', expires_in: 3600 }));
+    vi.stubGlobal('fetch', fetchMock);
+    process.env.GOOGLE_TOKEN_URL_OVERRIDE = 'http://fake-google.test/token';
+
+    process.env.NODE_ENV = 'test';
+    await refreshGoogleToken({ id: 'g1', oauth_refresh_token: 'rt' });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://fake-google.test/token');
+
+    process.env.NODE_ENV = 'production';
+    await refreshGoogleToken({ id: 'g2', oauth_refresh_token: 'rt' });
+    expect(fetchMock.mock.calls[1][0]).toBe('https://oauth2.googleapis.com/token');
   });
 });

@@ -6,7 +6,8 @@ import { requireAdmin } from '../middleware/auth.js';
 import { logAuthEvent } from '../services/authEvents.js';
 import { decrypt, encrypt } from '../services/encryption.js';
 import { validateHost, resolveForConnection } from '../services/hostValidation.js';
-import { createSmtpTransport } from '../services/smtpTransport.js';
+import { createSmtpTransport, createAccountSmtpTransport } from '../services/smtpTransport.js';
+import { usesGmailApi } from '../services/providers.js';
 import { getConnectionPolicy, invalidateConnectionPolicyCache } from '../services/connectionPolicy.js';
 import {
   invalidateApiTokenSettingsCache, revokedTokensNote, revokeProviderTokens, revokeTokensForPolicy,
@@ -618,28 +619,30 @@ router.post('/invites', async (req, res) => {
       );
       if (accountResult.rows.length) {
         const account = accountResult.rows[0];
-        let smtpAuth;
-        if ((account.oauth_provider === 'microsoft' || account.oauth_provider === 'google')
-            && account.oauth_access_token) {
-          smtpAuth = {
-            type: 'OAuth2',
-            user: account.auth_user || account.email_address,
-            accessToken: decrypt(account.oauth_access_token),
-          };
-        } else {
-          smtpAuth = { user: account.auth_user, pass: decrypt(account.auth_pass) };
+        if (usesGmailApi(account)) ({ transport } = await createAccountSmtpTransport(account));
+        else {
+          let smtpAuth;
+          if (account.oauth_provider === 'microsoft' && account.oauth_access_token) {
+            smtpAuth = {
+              type: 'OAuth2',
+              user: account.auth_user || account.email_address,
+              accessToken: decrypt(account.oauth_access_token),
+            };
+          } else {
+            smtpAuth = { user: account.auth_user, pass: decrypt(account.auth_pass) };
+          }
+          const policy = await getConnectionPolicy();
+          const acctResolved = await resolveForConnection(account.smtp_host, { allowPrivate: policy.allowPrivateHosts });
+          const acctTls = { rejectUnauthorized: policy.allowInsecureTls ? !account.imap_skip_tls_verify : true };
+          if (acctResolved.servername) acctTls.servername = acctResolved.servername;
+          transport = createSmtpTransport(acctResolved, {
+            port: account.smtp_port,
+            secure: account.smtp_port === 465,
+            requireTLS: account.smtp_port !== 465 && !policy.allowInsecureTls,
+            auth: smtpAuth,
+            tls: acctTls,
+          });
         }
-        const policy = await getConnectionPolicy();
-        const acctResolved = await resolveForConnection(account.smtp_host, { allowPrivate: policy.allowPrivateHosts });
-        const acctTls = { rejectUnauthorized: policy.allowInsecureTls ? !account.imap_skip_tls_verify : true };
-        if (acctResolved.servername) acctTls.servername = acctResolved.servername;
-        transport = createSmtpTransport(acctResolved, {
-          port: account.smtp_port,
-          secure: account.smtp_port === 465,
-          requireTLS: account.smtp_port !== 465 && !policy.allowInsecureTls,
-          auth: smtpAuth,
-          tls: acctTls,
-        });
         fromHeader = `${account.name} <${account.email_address}>`;
       }
     }

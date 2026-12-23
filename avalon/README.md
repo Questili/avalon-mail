@@ -18,6 +18,12 @@ it changes.
   built in, and a guide to send them, `frontend/public/guide.html`.
 - Google sign-in uses the old Avalon app's client, from `GOOGLE_*` in the server's `.env`. Its callback,
   `https://mail.avalonflow.com/oauth/google/callback`, has to be listed on that client in Google Cloud.
+- Google sign-ins ask only for `gmail.modify`, `openid`, `email` and `profile`, the scopes that client is verified
+  for, so those inboxes run on the Gmail API and never on IMAP or SMTP. `backend/src/services/gmail` puts the API
+  behind the part of imapflow's client the engine uses, and keeps the uids Gmail lacks (migration 0087). What
+  follows from it: a first load runs at about 240 messages a minute, Google's quota; mail in Trash cannot be deleted
+  for good; Gmail gives sent mail its own Message-ID, which is read back after sending. Gmail with an app password
+  still uses IMAP.
 
 ## Update to a new MailFlow release
 

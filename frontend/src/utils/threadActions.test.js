@@ -212,6 +212,34 @@ describe('deleteThread', () => {
     assert.match(requests[0].url, /bulk-delete/);
     assert.deepEqual(requests[0].body.ids.sort(), ['a1', 'a2', 'a3']);
   });
+
+  test('shows a plain notice instead of optimistically deleting a Google OAuth Trash conversation', async () => {
+    const gmailTrashThread = [
+      { id: 't1', account_id: 'g1', folder: '[Gmail]/Trash', subject: 'Old', from_email: 'them@x.z', date: '2026-01-01T00:00:00Z', is_read: true },
+    ];
+    useStore.setState({
+      accounts: [{ id: 'g1', email_address: 'me@gmail.com', oauth_provider: 'google', folder_mappings: {} }],
+      folders: { g1: [{ path: '[Gmail]/Trash', name: 'Trash', special_use: '\\Trash' }] },
+      messages: gmailTrashThread.map(m => ({ ...m })),
+    });
+    let removed = false;
+    const handled = deleteThread(gmailTrashThread, {
+      t,
+      addNotification,
+      anchorId: 't1',
+      accountId: 'g1',
+      beforeRemove: () => { removed = true; },
+    });
+    assert.equal(handled, true);
+    assert.equal(removed, false, 'beforeRemove must not advance selection when refused');
+    assert.deepEqual(ids(), ['t1'], 'message stays in list without optimistic removal');
+    assert.equal(notifications.length, 1);
+    assert.equal(notifications[0].title, 'Gmail deletes mail in Trash after 30 days. To delete it sooner, open Gmail.');
+    assert.equal(notifications[0].type, undefined, 'plain notice, not an error alert');
+    assert.equal(notifications[0].onUndo, undefined, 'no undo bar for a refused delete');
+    await tick(UNDO_WINDOW + 50);
+    assert.deepEqual(requests, [], 'never calls bulk-delete on the server');
+  });
 });
 
 describe('a reply that arrives while the conversation is open', () => {

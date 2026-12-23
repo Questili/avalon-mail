@@ -19,6 +19,7 @@ import { query } from '../services/db.js';
 import { imapManager } from '../index.js';
 import { isRowsMessage } from '../services/imapManager.js';
 import { pluginRegistry } from '../plugins/registry.js';
+import { GMAIL_TRASH_DELETE_MESSAGE } from '../services/gmail/permanentDelete.js';
 
 const ACCOUNT_ID = 'a1a1a1a1-1111-4111-8111-a1a1a1a1a1a1';
 const MSG_ID = 'b2b2b2b2-2222-4222-8222-b2b2b2b2b2b2';
@@ -45,13 +46,14 @@ const synced = (name) => ({
 
 // `rows` is the messages table by id and `server` is what the IMAP server holds per folder
 // (uid -> mail). The fakes mutate both, so a second request sees what the first one left behind.
-let rows, server, uidplus, nextTrashUid;
+let rows, server, uidplus, nextTrashUid, accountOauthProvider;
 
-function reset({ trash = {}, withUidplus = true, folder = 'INBOX' } = {}) {
+function reset({ trash = {}, withUidplus = true, folder = 'INBOX', oauthProvider = null } = {}) {
   rows = new Map([[MSG_ID, { id: MSG_ID, account_id: ACCOUNT_ID, uid: 42, folder, is_read: false, thread_key: 'deleted-thread', ...synced('MAIL-A') }]]);
   server = { [folder]: new Map([[42, 'MAIL-A']]), Trash: new Map(Object.entries(trash).map(([u, m]) => [Number(u), m])) };
   uidplus = withUidplus;
   nextTrashUid = 900;
+  accountOauthProvider = oauthProvider;
 }
 
 // The account's folders as syncFolders stores them. Trash and Drafts lookups are answered by
@@ -59,6 +61,7 @@ function reset({ trash = {}, withUidplus = true, folder = 'INBOX' } = {}) {
 const folderRow = (path, special_use = null) => ({ path, name: path.split('/').pop(), delimiter: '/', special_use });
 const FOLDERS = [
   folderRow('INBOX'), folderRow('Trash', '\\Trash'), folderRow('Drafts', '\\Drafts'), folderRow('Archive', '\\Archive'),
+  folderRow('[Gmail]/Spam', '\\Junk'),
   folderRow('Blog drafts'), folderRow('Deleted clients'), folderRow('Clients/Drafts'), folderRow('Old Account/Trash'),
 ];
 
@@ -129,7 +132,7 @@ function fakeQuery(rawSql, params = []) {
     for (const row of deleted) rows.delete(row.id);
     return result(/RETURNING.*(?:thread_key|\*)/i.test(sql) ? deleted : [], deleted.length);
   }
-  if (sql.startsWith('SELECT * FROM email_accounts')) return result([{ id: ACCOUNT_ID, user_id: 'user-1', folder_mappings: null }]);
+  if (sql.startsWith('SELECT * FROM email_accounts')) return result([{ id: ACCOUNT_ID, user_id: 'user-1', folder_mappings: null, oauth_provider: accountOauthProvider }]);
   if (sql.startsWith('SELECT path FROM folders')) return result(selectFolders(sql, FOLDERS));
   if (sql.startsWith('SELECT 1 FROM folders')) return result(FOLDERS.filter(f => f.path === params[1]).map(() => ({ exists: 1 })));
   if (sql.startsWith('SELECT special_use FROM folders')) return result(FOLDERS.filter(f => f.path === params[1]));
@@ -474,5 +477,60 @@ describe('DELETE /api/mail/messages/:id', () => {
     expect(server[folder].size).toBe(0);
     expect(server.Trash.get(900)).toBe('MAIL-A');
     expect(trashRow()).toMatchObject({ uid: 900 });
+  });
+
+  it('refuses single permanent delete from Trash on a Google OAuth account with 422 before touching IMAP or DB', async () => {
+    reset({ folder: 'Trash', trash: { 42: 'MAIL-A' }, oauthProvider: 'google' });
+    const res = await fetch(`${base}/api/mail/messages/${MSG_ID}`, { method: 'DELETE' });
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: GMAIL_TRASH_DELETE_MESSAGE });
+    expect(imapManager.permanentDeleteMessage).not.toHaveBeenCalled();
+    expect(imapManager.moveMessage).not.toHaveBeenCalled();
+    expect(rows.has(MSG_ID)).toBe(true);
+    expect(server.Trash.get(42)).toBe('MAIL-A');
+  });
+
+  it('still deletes Drafts permanently and moves Spam to Trash on a Google OAuth account', async () => {
+    reset({ folder: 'Drafts', oauthProvider: 'google' });
+    expect(await del()).toBe(200);
+    expect(imapManager.permanentDeleteMessage).toHaveBeenCalledTimes(1);
+    expect(rows.size).toBe(0);
+
+    imapManager.permanentDeleteMessage.mockClear();
+    reset({ folder: '[Gmail]/Spam', oauthProvider: 'google' });
+    expect(await del()).toBe(200);
+    expect(imapManager.permanentDeleteMessage).not.toHaveBeenCalled();
+    expect(server.Trash.get(900)).toBe('MAIL-A');
+  });
+
+  it('refuses bulk delete when all messages are in Google OAuth Trash with 422 before touching anything', async () => {
+    reset({ folder: 'Trash', trash: { 42: 'MAIL-A' }, oauthProvider: 'google' });
+    const res = await bulkDelete([MSG_ID]);
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: GMAIL_TRASH_DELETE_MESSAGE });
+    expect(imapManager._guardMoveUid).not.toHaveBeenCalled();
+    expect(imapManager.bulkPermanentDelete).not.toHaveBeenCalled();
+    expect(imapManager.bulkMoveMessages).not.toHaveBeenCalled();
+    expect(rows.has(MSG_ID)).toBe(true);
+    expect(server.Trash.get(42)).toBe('MAIL-A');
+  });
+
+  it('bulk delete with mixed Google OAuth Inbox + Trash deletes allowed messages and reports notDeleted', async () => {
+    reset({ folder: 'INBOX', trash: { 7: 'MAIL-Y' }, oauthProvider: 'google' });
+    rows.set(OTHER_ID, { id: OTHER_ID, account_id: ACCOUNT_ID, uid: 7, folder: 'Trash', is_read: true, ...synced('MAIL-Y') });
+
+    const res = await bulkDelete([MSG_ID, OTHER_ID]);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      ok: true,
+      deleted: [MSG_ID],
+      notDeleted: 1,
+      notDeletedIds: [OTHER_ID],
+      notDeletedReason: GMAIL_TRASH_DELETE_MESSAGE,
+    });
+    expect(imapManager.bulkPermanentDelete).not.toHaveBeenCalled();
+    expect(server.Trash.get(7)).toBe('MAIL-Y');
+    expect(server.Trash.get(900)).toBe('MAIL-A');
+    expect(rows.has(OTHER_ID)).toBe(true);
   });
 });

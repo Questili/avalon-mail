@@ -849,11 +849,14 @@ export default function MailApp() {
       const details = params.get('oauth_result') ? api.oauthResult().catch(() => null) : Promise.resolve(null);
       details.then((result) => {
         const wrong = trustedWrongAccount(result || { error: oauthError }, repairStarted);
+        const serverMessage = typeof result?.message === 'string' && result.message.trim() ? result.message.trim() : null;
         addNotification({
           type: 'error',
           title: t('accountErrors.signInFailed'),
           body: wrong ? t('accountErrors.wrongAccount', wrong)
-            : setupGuideLeftOpen(useStore.getState().user?.id) ? 'Choose Gmail to try again.' : t('accountErrors.signInFailedBody'),
+            : serverMessage
+            || (setupGuideLeftOpen(useStore.getState().user?.id) ? 'Choose Gmail to try again.' : t('accountErrors.signInFailedBody')),
+          ...(serverMessage ? { allowWrap: true } : {}),
         });
       });
     } else if (oidcSuccess) {

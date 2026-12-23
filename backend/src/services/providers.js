@@ -50,6 +50,21 @@ export const PROVIDERS = {
     poolSize: 2,
     secondaryOverPool: true,
   },
+  // Gmail over its API (services/gmail), for accounts that sign in with Google. The client paces
+  // itself to Google's quota, about 240 messages a minute, so batches are small enough to be saved
+  // as they come and need no pause between them. Its sessions are not connections and cost nothing.
+  googleApi: {
+    labelStore: true,
+    batchSize: 100, batchDelay: 0, errorDelay: 30000, batchesPerConn: Infinity,
+    fetchBody: false,
+    pushesFlags: true,
+    snippetIndex: false,
+    speculativeFetch: false,
+    skipFolderPatterns: ['all mail', '[gmail]/starred', '[gmail]/important'],
+    skipFolderNames: ['[gmail]'],
+    poolSize: 4,
+    secondaryOverPool: true,
+  },
   yahoo: {
     batchSize: 100, batchDelay: 2000, errorDelay: 30000, batchesPerConn: 10,
     fetchBody: false,
@@ -198,7 +213,11 @@ export const PROVIDERS = {
   },
 };
 
+// Reads and sends through the Gmail API rather than IMAP and SMTP.
+export const usesGmailApi = (account) => account?.oauth_provider === 'google';
+
 export function providerProfile(account) {
+  if (usesGmailApi(account)) return PROVIDERS.googleApi;
   const host = (account.imap_host || '').toLowerCase();
   if (host.includes('.gmail.com') || host.includes('.googlemail.com')) return PROVIDERS.google;
   if (host.includes('.yahoo.com') || host.includes('.ymail.com')) return PROVIDERS.yahoo;

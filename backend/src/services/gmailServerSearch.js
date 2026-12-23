@@ -48,6 +48,9 @@ export function gmailRawQuery(terms) {
 
 async function searchAccount(account, raw, withClient) {
   return withClient(account, async (client) => {
+    if (client.searchProviderIds) {
+      return { providerIds: await client.searchProviderIds(raw, GMAIL_SEARCH_MAX_RESULTS), messageIds: [] };
+    }
     if (!client.capabilities?.has?.('X-GM-EXT-1')) return null;
     let path = allMailPaths.get(account.id);
     if (!path) {

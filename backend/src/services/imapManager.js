@@ -32,7 +32,8 @@ import { mimeToExtension, standardImageType, rasterImageTypeOfName, sniffImageTy
 import { truncateFilename } from '../utils/contentDisposition.js';
 import { BLOCK, WARN } from './attachmentExtensions.js';
 import { randomBytes, randomUUID } from 'crypto';
-import { PROVIDERS, providerProfile, untrustedUidExpunge } from './providers.js';
+import { PROVIDERS, providerProfile, untrustedUidExpunge, usesGmailApi } from './providers.js';
+import { GmailApiClient } from './gmail/client.js';
 export { PROVIDERS, providerProfile, untrustedUidExpunge };
 
 
@@ -42,6 +43,7 @@ const logAccount = (account) => redactEmail(account?.email_address || '');
 // Resolves the IMAP host for an account, applying server-level connection policy.
 // Returns { resolved, policy } so callers can pass policy to makeClientCfg.
 const resolveAccountHost = async (account) => {
+  if (usesGmailApi(account)) return {}; // no mail server to look up
   const policy = await getConnectionPolicy();
   const resolved = await resolveForConnection(account.imap_host, { allowPrivate: policy.allowPrivateHosts });
   return { resolved, policy };
@@ -115,6 +117,7 @@ export async function dropBogusListPrefix(client, accountId, verdicts = listPref
 // triggers the retry — refusals / auth / cert errors are not a family problem, so they propagate
 // unchanged. Returns a connected client the caller owns (it attaches its own 'close'/idle listeners).
 async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
+  if (usesGmailApi(account)) return connectGmailClient(account, cfgOpts, timeoutMs, label);
   const host = (account.imap_host || '').toLowerCase();
   let sawRefusal = false; // a provider refusal ('Connection not available' etc.) fired mid-attempt
   const attempt = async (res, tag) => {
@@ -181,6 +184,18 @@ async function connectImapClient(account, resolved, cfgOpts, timeoutMs, label) {
   }
 }
 
+// A Google account's session is the Gmail API behind the same client surface.
+async function connectGmailClient(account, { enableIdle = false } = {}, timeoutMs, label) {
+  const client = new GmailApiClient(account, { enableIdle, accessToken: googleAccessToken });
+  client.on('error', (err) => {
+    recordWarning('imap_error', account?.id);
+    console.error(`Gmail error for ${logAccount(account)}:`, extractImapError(err));
+  });
+  try { await raceTimeout(client.connect(), timeoutMs, label); }
+  catch (err) { client.close(); throw err; }
+  return client;
+}
+
 // Decide whether a failed connect should be retried IPv4-only: only when it was a TIMEOUT (a stall
 // a family switch can bypass — not an auth / cert error, which IPv4 won't help) AND the host is
 // genuinely dual-stack (both families resolved, so a wedged IPv6 handshake is the plausible cause
@@ -244,6 +259,8 @@ export function createKeyedSemaphore(limit) {
 // (IDLE + the periodic interval) is separate and always flows. Keyed by host, so other
 // providers/accounts are unaffected. See _bgConnSem.
 const BACKGROUND_CONN_MAX_PER_HOST = 2;
+// Google's limits are per mailbox, and a first load runs for hours: one must not hold up another.
+const backgroundHost = (account) => (usesGmailApi(account) ? `gmail-api:${account.id}` : (account.imap_host || '').toLowerCase());
 
 // Concurrent auto-moves (spamPipeline's move to the spam folder) allowed per account.
 //
@@ -2156,6 +2173,25 @@ export async function ensureFreshToken(account) {
   return account;
 }
 
+// The access token for one Gmail API call. `force` is for a token Google just refused though it had
+// not expired: access was taken back, or the clock is off.
+export async function googleAccessToken(account, force = false) {
+  if (force) {
+    try {
+      Object.assign(account, await refreshGoogleToken(account));
+      clearRefreshFailure(account.id);
+      noteFreshToken(account.id);
+    } catch (err) {
+      if (err.accountErrorCode) {
+        noteRefreshFailure(account.id, { code: err.accountErrorCode, detail: err.message });
+        err.authenticationFailed = true;
+      }
+      throw err;
+    }
+  } else await ensureFreshToken(account);
+  return decrypt(account.oauth_access_token);
+}
+
 // resolved comes from resolveForConnection(), which limits sockets to the validated
 // address set so DNS rebinding cannot change the target between validation and connect.
 // policy: result of getConnectionPolicy() — gates TLS verification override.
@@ -3927,7 +3963,7 @@ export class ImapManager {
     const cd = this._connectCooldown.get(account.id);
     if (cd && Date.now() < cd.until) return;
     this.syncingAccounts.add(account.id);
-    const host = (account.imap_host || '').toLowerCase();
+    const host = backgroundHost(account);
     let client = null;
     let slotHeld = false;
     let disconnectAfter = false;
@@ -4675,7 +4711,7 @@ export class ImapManager {
   }
 
   async _withCountClient(account, fn) {
-    const host = (account.imap_host || '').toLowerCase();
+    const host = backgroundHost(account);
     // The folder-status pass runs over the shared body pool instead of a fresh login per
     // cycle. On Yahoo the fresh path was refused, re-armed its ladder, and retried at the
     // ~16-minute cap forever (#474 round 5); everywhere else it was a new login per account
@@ -4984,9 +5020,9 @@ export class ImapManager {
     });
     if (missing) {
       console.warn(`Folder integrity gap detected for account ${account.id}; scheduling UID backfill`);
-      await this._bgConnSem.acquire((account.imap_host || '').toLowerCase());
+      await this._bgConnSem.acquire(backgroundHost(account));
       try { await this.backfillMessages(account, path); }
-      finally { this._bgConnSem.release((account.imap_host || '').toLowerCase()); }
+      finally { this._bgConnSem.release(backgroundHost(account)); }
       // Backfill is best-effort; only a subsequent verified membership pass can checkpoint it.
     }
     if (complete) {
@@ -5196,7 +5232,7 @@ export class ImapManager {
             // cap protects. Acquire at the call site (not inside backfillMessages) —
             // backfillAllFolders already holds the slot while calling it per folder, so an
             // internal acquire would self-deadlock at the limit.
-            const reindexHost = (account.imap_host || '').toLowerCase();
+            const reindexHost = backgroundHost(account);
             setImmediate(async () => {
               await this._bgConnSem.acquire(reindexHost);
               try {
@@ -5515,8 +5551,11 @@ export class ImapManager {
         // NOT cached is a hole below the watermark, which is backfill's and the integrity
         // pass's job by this phase's own contract, never this fetch's.
         if (maxKnownUid > 0) {
+          // On Gmail that repeated message would be a real download, so its range has an end.
+          const newUids = usesGmailApi(account)
+            ? `${maxKnownUid + 1}:${Math.max(maxKnownUid + 1, Number(client.mailbox?.uidNext) - 1)}` : `${maxKnownUid + 1}:*`;
           try {
-            for await (const msg of client.fetch(`${maxKnownUid + 1}:*`, fetchQuery, { uid: true })) {
+            for await (const msg of client.fetch(newUids, fetchQuery, { uid: true })) {
               if (msg.uid <= maxKnownUid) continue;
               await processMsg(msg);
             }
@@ -6452,7 +6491,7 @@ export class ImapManager {
   async backfillAllFolders(account) {
     if (this.backfillAllRunning.has(account.id)) return;
     this.backfillAllRunning.add(account.id);
-    const host = (account.imap_host || '').toLowerCase();
+    const host = backgroundHost(account);
     // Broadcast start BEFORE waiting on the per-host semaphore so a queued reindex shows as
     // "in progress" in the admin UI instead of looking idle while it waits for a slot. The
     // matching backfill_all_complete always fires from the finally, so the pair stays balanced.
@@ -6900,7 +6939,7 @@ export class ImapManager {
     if (this._replyDraftQueries.size >= 100) throw new Error('Reply draft lookup is busy; try again');
     const task = (async () => {
       await this._replyDraftSem.acquire(account.id, { timeoutMs: 30000 });
-      const host = (account.imap_host || '').toLowerCase();
+      const host = backgroundHost(account);
       let hostHeld = false;
       try {
         const blocked = this._secondaryConnectBlocked(account.id);
@@ -7168,7 +7207,7 @@ export class ImapManager {
     } catch { return; }
     if (!spamPath) return;
     if (!this._tryClaimFolderSync(account.id, spamPath)) return;
-    const host = (account.imap_host || '').toLowerCase();
+    const host = backgroundHost(account);
     try {
       await this._bgConnSem.acquire(host);
       try {

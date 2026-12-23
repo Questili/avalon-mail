@@ -297,8 +297,9 @@ describe('providerProfile — oauth_provider fallback', () => {
     expect(providerProfile(account('', 'microsoft')).pushesFlags).toBe(true);
   });
 
-  it('does not detect google via oauth_provider alone — host-based only', () => {
-    expect(providerProfile(account('', 'google'))).toBe(providerProfile(account('generic.example.com')));
+  it('gives a Google sign-in the Gmail API profile, and an app password the IMAP one', () => {
+    expect(providerProfile(account('imap.gmail.com', 'google'))).toBe(PROVIDERS.googleApi);
+    expect(providerProfile(account('imap.gmail.com'))).toBe(PROVIDERS.google);
   });
 });
 

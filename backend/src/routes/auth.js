@@ -8,7 +8,8 @@ import { imapManager } from '../index.js';
 import { decrypt, encrypt } from '../services/encryption.js';
 import { pushConfigured } from '../services/pushNotifications.js';
 import { validateHost, resolveForConnection } from '../services/hostValidation.js';
-import { createSmtpTransport } from '../services/smtpTransport.js';
+import { createSmtpTransport, createAccountSmtpTransport } from '../services/smtpTransport.js';
+import { usesGmailApi } from '../services/providers.js';
 import { getConnectionPolicy } from '../services/connectionPolicy.js';
 import { authLimiterConfig } from '../services/authLimiter.js';
 import { logAuthEvent } from '../services/authEvents.js';
@@ -1161,22 +1162,25 @@ router.post('/forgot-password', authLimiter, async (req, res) => {
         );
         if (accountResult.rows.length) {
           const acct = accountResult.rows[0];
-          let smtpAuth;
-          if ((acct.oauth_provider === 'microsoft' || acct.oauth_provider === 'google') && acct.oauth_access_token) {
-            smtpAuth = { type: 'OAuth2', user: acct.auth_user || acct.email_address, accessToken: decrypt(acct.oauth_access_token) };
-          } else {
-            smtpAuth = { user: acct.auth_user, pass: decrypt(acct.auth_pass) };
+          if (usesGmailApi(acct)) ({ transport } = await createAccountSmtpTransport(acct));
+          else {
+            let smtpAuth;
+            if (acct.oauth_provider === 'microsoft' && acct.oauth_access_token) {
+              smtpAuth = { type: 'OAuth2', user: acct.auth_user || acct.email_address, accessToken: decrypt(acct.oauth_access_token) };
+            } else {
+              smtpAuth = { user: acct.auth_user, pass: decrypt(acct.auth_pass) };
+            }
+            const policy = await getConnectionPolicy();
+            const acctResolved = await resolveForConnection(acct.smtp_host, { allowPrivate: policy.allowPrivateHosts });
+            const acctTls = { rejectUnauthorized: policy.allowInsecureTls ? !acct.imap_skip_tls_verify : true };
+            if (acctResolved.servername) acctTls.servername = acctResolved.servername;
+            transport = createSmtpTransport(acctResolved, {
+              port: acct.smtp_port,
+              secure: acct.smtp_port === 465,
+              requireTLS: acct.smtp_port !== 465 && !policy.allowInsecureTls,
+              auth: smtpAuth, tls: acctTls,
+            });
           }
-          const policy = await getConnectionPolicy();
-          const acctResolved = await resolveForConnection(acct.smtp_host, { allowPrivate: policy.allowPrivateHosts });
-          const acctTls = { rejectUnauthorized: policy.allowInsecureTls ? !acct.imap_skip_tls_verify : true };
-          if (acctResolved.servername) acctTls.servername = acctResolved.servername;
-          transport = createSmtpTransport(acctResolved, {
-            port: acct.smtp_port,
-            secure: acct.smtp_port === 465,
-            requireTLS: acct.smtp_port !== 465 && !policy.allowInsecureTls,
-            auth: smtpAuth, tls: acctTls,
-          });
           fromHeader = `${acct.name} <${acct.email_address}>`;
         }
       }

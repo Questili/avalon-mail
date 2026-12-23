@@ -15,6 +15,7 @@ import { closeOpenMessage } from '../utils/closeMessage.js';
 import { useSwipeBack } from '../hooks/useSwipeBack.js';
 import SwipePager from './SwipePager.jsx';
 import { clearDeleteGuard, clearPendingDelete, holdRemoval, setCompletedDelete, setPendingDelete } from '../utils/pendingDeletes.js';
+import { cannotDeleteMessage, notifyGmailTrashDelete } from '../utils/gmailTrash.js';
 import { openUnsubscribeTarget, unsubscribeOutcome } from '../utils/unsubscribeOutcome.js';
 import { clearReadGuard } from '../utils/pendingReads.js';
 import { applyMarkRead, scheduleMarkRead, cancelScheduledMarkRead, cancelScheduledMarkReadFor } from '../utils/markRead.js';
@@ -1012,6 +1013,10 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
 
   const handleDelete = () => {
     const deleted = message;
+    if (cannotDeleteMessage(deleted, useStore.getState())) {
+      notifyGmailTrashDelete(addNotification);
+      return;
+    }
     setPendingDelete(deleted.id);
     advanceSelectionAfterRemoval(deleted.id);
     removeMessage(deleted.id);
@@ -1024,11 +1029,15 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
       try {
         await api.deleteMessage(deleted.id);
         setCompletedDelete(deleted.id);
-      } catch {
+      } catch (err) {
         clearDeleteGuard(deleted.id);
         useStore.getState().restoreMessages([deleted]);
         if (unreadDelta > 0) incrementUnread(deleted.account_id, unreadDelta);
-        addNotification({ type: 'error', title: t('messageList.deleted.failTitle'), body: t('messageList.deleted.failBody') });
+        if (err?.status === 422 && err.message) {
+          addNotification({ title: err.message, allowWrap: true });
+        } else {
+          addNotification({ type: 'error', title: t('messageList.deleted.failTitle'), body: t('messageList.deleted.failBody') });
+        }
       }
     }, UNDO_COMMIT_DELAY_MS);
     addNotification({

@@ -577,22 +577,39 @@ async function doRefreshMicrosoftToken(account) {
 }
 
 // ─── Google ──────────────────────────────────────────────────────────────────
-// Gmail and Google Workspace over IMAP/SMTP with XOAUTH2. Workspace tenants can
-// disable app passwords entirely, so OAuth is the only way to reach those
-// mailboxes. makeClientCfg() and createAccountSmtpTransport() already accept
-// oauth_provider === 'google'; this supplies the tokens they expect.
+// Gmail and Google Workspace over the Gmail REST API (app-password Gmail
+// accounts stay on IMAP). Workspace tenants can disable app passwords entirely,
+// so OAuth is the only way to reach those mailboxes; this supplies the tokens
+// for oauth_provider === 'google'.
 
 const GOOGLE_AUTH_URL  = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
-// https://mail.google.com/ is the full IMAP/SMTP scope, and it is *restricted*,
-// which constrains how the consent screen must be configured:
-//   - User Type "Internal" (project owned by a Workspace org): no verification,
-//     refresh tokens do not expire. This is the practical option for self-hosting.
-//   - "External" + Testing: works immediately, but Google revokes refresh tokens
-//     after 7 days, so the account must be reconnected weekly.
-//   - "External" + In production: needs full verification including a security
-//     audit before restricted scopes are granted long-lived tokens.
-const GOOGLE_SCOPE = 'https://mail.google.com/ openid email profile';
+// Overridable in tests/dev only so a Docker end-to-end run can point token
+// exchange and refresh at a fake server without diverting production secrets.
+function googleTokenUrl() {
+  if (process.env.NODE_ENV !== 'production' && process.env.GOOGLE_TOKEN_URL_OVERRIDE) {
+    return process.env.GOOGLE_TOKEN_URL_OVERRIDE;
+  }
+  return GOOGLE_TOKEN_URL;
+}
+// gmail.modify covers everything MailFlow does over the Gmail API (read, sync,
+// labels, send, drafts, move to Trash) without permanent deletion of Trash mail
+// (Gmail empties Trash after 30 days itself). It is still a *restricted* scope:
+//   - User Type "Internal" (Workspace org): no verification, long-lived tokens.
+//   - "External" + Testing: refresh tokens expire after 7 days.
+//   - "External" + In production: needs Google verification and security audit.
+const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/gmail.modify openid email profile';
+const GMAIL_GRANTED_SCOPES = new Set([
+  'https://www.googleapis.com/auth/gmail.modify',
+  'https://mail.google.com/',
+  'https://mail.google.com',
+]);
+const GMAIL_SCOPE_DENIED_MESSAGE =
+  'MailFlow needs permission to read and send your Gmail. Sign in again and tick the Gmail box.';
+
+function hasGmailScope(scope) {
+  return scope.trim().split(/\s+/).some(s => GMAIL_GRANTED_SCOPES.has(s));
+}
 
 const googleJwks = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 
@@ -652,7 +669,7 @@ router.get('/google/callback', async (req, res) => {
   const { clientId, clientSecret, redirectUri } = getGoogleConfig();
 
   try {
-    const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
+    const tokenRes = await fetch(googleTokenUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -679,15 +696,29 @@ router.get('/google/callback', async (req, res) => {
   } catch (err) {
     if (err instanceof WrongAccountError) return res.redirect(wrongAccountRedirect(req, err));
     console.error('Google OAuth callback error:', err);
-    res.redirect('/?oauth_error=Authentication+failed');
+    if (err.oauthResult) {
+      rememberResult(req, err.oauthResult);
+      return res.redirect(`/?oauth_error=${encodeURIComponent(err.publicMessage || 'Authentication failed')}&oauth_result=1`);
+    }
+    res.redirect(`/?oauth_error=${err.publicMessage ? encodeURIComponent(err.publicMessage) : 'Authentication+failed'}`);
   }
 });
 
-// Shared: validate tokens, upsert account, connect IMAP.
+// Shared: validate tokens, upsert account, connect mailbox.
 async function processGoogleTokens(userId, tokens, { clientId, repairAccountId = null }) {
-  const { access_token, refresh_token, expires_in, id_token } = tokens;
+  const { access_token, refresh_token, expires_in, id_token, scope } = tokens;
   const expiresInSecs = Number.isFinite(expires_in) && expires_in > 0 ? expires_in : 3600;
   const expiry = new Date(Date.now() + expiresInSecs * 1000);
+
+  // Google lets a person untick individual permissions on the consent screen.
+  // Accept when the token response omits `scope`, but refuse if it reports scopes
+  // without Gmail access so we do not save an unusable mailbox.
+  if (typeof scope === 'string' && !hasGmailScope(scope)) {
+    throw Object.assign(new Error(GMAIL_SCOPE_DENIED_MESSAGE), {
+      publicMessage: GMAIL_SCOPE_DENIED_MESSAGE,
+      oauthResult: { error: 'gmail_scope_denied', message: GMAIL_SCOPE_DENIED_MESSAGE },
+    });
+  }
 
   if (!refresh_token) {
     // Without a refresh token the account dies silently in an hour. Fail loudly
@@ -798,7 +829,7 @@ async function doRefreshGoogleToken(account) {
   const storedRefreshToken = decrypt(account.oauth_refresh_token);
   if (!storedRefreshToken) throw terminalRefreshError('OAuth refresh token is missing or corrupted: please reconnect your account', 'oauth_reauth');
 
-  const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
+  const tokenRes = await fetch(googleTokenUrl(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({

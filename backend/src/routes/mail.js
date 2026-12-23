@@ -35,6 +35,8 @@ import { tokenize, extractFlagFeatures } from '../services/spamTokenizer.js';
 import { updateIncrementalForUser } from '../services/spamModelStore.js';
 import { findOwnedAccount, findOwnedMessage, findOwnedMessages, SIBLING_COUNT } from '../services/ownership.js';
 import { capSubject } from '../services/headerField.js';
+import { cannotDeleteForever, GMAIL_TRASH_DELETE_MESSAGE } from '../services/gmail/permanentDelete.js';
+import { usesGmailApi } from '../services/providers.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -1329,6 +1331,13 @@ router.post('/folders/delete', async (req, res) => {
   const account = await findOwnedAccount(req.session.userId, accountId);
   if (!account) return res.status(404).json({ error: 'Account not found' });
 
+  if (usesGmailApi(account)) {
+    const allTrashPaths = await resolveAllTrashPaths(accountId, account.folder_mappings);
+    if (cannotDeleteForever(account, path, allTrashPaths)) {
+      return res.status(422).json({ error: GMAIL_TRASH_DELETE_MESSAGE });
+    }
+  }
+
   try {
     await imapManager.deleteFolder(account, path);
   } catch (err) {
@@ -1435,6 +1444,13 @@ router.post('/folders/empty', async (req, res) => {
   if (!isValidFolderName(path)) return res.status(400).json({ error: 'Invalid folder path' });
   const account = await findOwnedAccount(req.session.userId, accountId);
   if (!account) return res.status(404).json({ error: 'Account not found' });
+
+  if (usesGmailApi(account)) {
+    const allTrashPaths = await resolveAllTrashPaths(accountId, account.folder_mappings);
+    if (cannotDeleteForever(account, path, allTrashPaths)) {
+      return res.status(422).json({ error: GMAIL_TRASH_DELETE_MESSAGE });
+    }
+  }
 
   const inflightKey = `${accountId}:${path}`;
   if (emptyInFlight.has(inflightKey)) return res.status(409).json({ error: 'This folder is already being emptied' });
@@ -1664,26 +1680,17 @@ router.post('/messages/bulk-delete', async (req, res) => {
     const owned = await findOwnedMessages(req.session.userId, ids, { columns: 'm.*, a.user_id, a.folder_mappings' });
     if (!owned.length) return res.json({ ok: true, deleted: [] });
 
-    // Guard source UIDs for the whole operation so reconcileDeletes can't delete a
-    // trash-move source row between the IMAP move and the re-INSERT CTE (message vanishing
-    // from both folders). Harmless for the expunge path (those rows are deleted anyway).
-    // Released in the finally below.
-    for (const m of owned) {
-      moveGuards.push({ accountId: m.account_id, folder: m.folder, uid: m.uid });
-      imapManager._guardMoveUid(m.account_id, m.folder, m.uid);
-    }
-
     const byAccount = {};
     for (const msg of owned) {
       (byAccount[msg.account_id] = byAccount[msg.account_id] || []).push(msg);
     }
 
-    // expungeSucceeded: permanently deleted (already in Trash, or no Trash folder on account).
-    // trashMoveSucceeded: moved from a non-Trash folder into Trash.
-    const expungeSucceeded = [];
-    const expungeRefused = []; // rows whose uid holds another message on the server
-    const trashMoveSucceeded = []; // { msg, trashPath, newUid }
+    // Resolve accounts and classify every message before guarding UIDs or touching IMAP/DB,
+    // so an all-refused Gmail Trash bulk delete fails fast with 422 without side effects.
     const accountsById = {};
+    const plans = [];
+    const blockedGmailTrash = [];
+    let totalAllowed = 0;
 
     for (const [accountId, msgs] of Object.entries(byAccount)) {
       const accountResult = await query('SELECT * FROM email_accounts WHERE id = $1', [accountId]);
@@ -1693,15 +1700,60 @@ router.post('/messages/bulk-delete', async (req, res) => {
       const allTrashPaths = await resolveAllTrashPaths(accountId, msgs[0].folder_mappings);
       const allDraftsPaths = await resolveAllDraftsPaths(accountId, msgs[0].folder_mappings);
 
+      const allowedMsgs = [];
+      for (const m of msgs) {
+        if (!allDraftsPaths.has(m.folder) && cannotDeleteForever(account, m.folder, allTrashPaths)) {
+          blockedGmailTrash.push(m);
+        } else {
+          allowedMsgs.push(m);
+        }
+      }
+
+      if (!allowedMsgs.length) continue;
+
       if (!trashPath) {
-        console.error(`bulk-delete: no Trash folder found for account ${accountId} — skipping ${msgs.length} messages`);
+        // Drafts bypass Trash and can still be permanently deleted even without a Trash folder.
+        const draftsOnly = allowedMsgs.filter(m => allDraftsPaths.has(m.folder));
+        const skippedCount = allowedMsgs.length - draftsOnly.length;
+        if (skippedCount > 0) {
+          console.error(`bulk-delete: no Trash folder found for account ${accountId} — skipping ${skippedCount} messages`);
+        }
+        if (draftsOnly.length) {
+          plans.push({ account, trashPath: null, toExpunge: draftsOnly, toMove: [] });
+          totalAllowed += draftsOnly.length;
+        }
         continue;
       }
 
       // Drafts and messages already in Trash are permanently deleted; others move to Trash.
-      const toExpunge = msgs.filter(m => allTrashPaths.has(m.folder) || allDraftsPaths.has(m.folder));
-      const toMove    = msgs.filter(m => !allTrashPaths.has(m.folder) && !allDraftsPaths.has(m.folder));
+      const toExpunge = allowedMsgs.filter(m => allTrashPaths.has(m.folder) || allDraftsPaths.has(m.folder));
+      const toMove    = allowedMsgs.filter(m => !allTrashPaths.has(m.folder) && !allDraftsPaths.has(m.folder));
+      plans.push({ account, trashPath, toExpunge, toMove });
+      totalAllowed += toExpunge.length + toMove.length;
+    }
 
+    if (blockedGmailTrash.length > 0 && totalAllowed === 0) {
+      return res.status(422).json({ error: GMAIL_TRASH_DELETE_MESSAGE });
+    }
+
+    // Guard source UIDs for non-refused messages so reconcileDeletes can't delete a
+    // trash-move source row between the IMAP move and the re-INSERT CTE (message vanishing
+    // from both folders). Harmless for the expunge path (those rows are deleted anyway).
+    // Released in the finally below.
+    const blockedSet = new Set(blockedGmailTrash.map(m => m.id));
+    const actedRows = owned.filter(m => !blockedSet.has(m.id));
+    for (const m of actedRows) {
+      moveGuards.push({ accountId: m.account_id, folder: m.folder, uid: m.uid });
+      imapManager._guardMoveUid(m.account_id, m.folder, m.uid);
+    }
+
+    // expungeSucceeded: permanently deleted (already in Trash or Drafts).
+    // trashMoveSucceeded: moved from a non-Trash folder into Trash.
+    const expungeSucceeded = [];
+    const expungeRefused = []; // rows whose uid holds another message on the server
+    const trashMoveSucceeded = []; // { msg, trashPath, newUid }
+
+    for (const { account, trashPath, toExpunge, toMove } of plans) {
       // Permanently delete messages already in a trash-like folder (grouped by actual folder).
       if (toExpunge.length) {
         const byExpungeFolder = {};
@@ -1838,9 +1890,17 @@ router.post('/messages/bulk-delete', async (req, res) => {
     }
 
     // Refresh GTD section data for any deleted thread that still carries a GTD label sibling.
-    notifyMailMutation(owned, req.session.userId);
+    notifyMailMutation(actedRows, req.session.userId);
 
-    res.json({ ok: true, deleted: allSucceeded });
+    res.json({
+      ok: true,
+      deleted: allSucceeded,
+      ...(blockedGmailTrash.length > 0 ? {
+        notDeleted: blockedGmailTrash.length,
+        notDeletedIds: blockedGmailTrash.map(m => m.id),
+        notDeletedReason: GMAIL_TRASH_DELETE_MESSAGE,
+      } : {}),
+    });
   } catch (err) {
     console.error('bulk-delete error:', err);
     res.status(500).json({ error: 'Failed to delete messages' });
@@ -2697,6 +2757,9 @@ async function deleteMessage(req, res, id) {
 
   const trashPath = await resolveTrashFolder(message.account_id, account.folder_mappings);
   const allTrashPaths = await resolveAllTrashPaths(message.account_id, account.folder_mappings);
+  if (cannotDeleteForever(account, message.folder, allTrashPaths)) {
+    return res.status(422).json({ error: GMAIL_TRASH_DELETE_MESSAGE });
+  }
   const strategy = getDeleteStrategy(message.folder, trashPath, allTrashPaths);
 
   if (strategy.action === 'no_trash') {

@@ -53,7 +53,8 @@ export const SETUP_TABLES = [
   'users',
 ];
 // The local copy of the mail on the IMAP servers. Synced again after a restore that leaves it out.
-export const MAIL_CACHE_TABLES = ['folders', 'messages', 'unfetchable_uids'];
+// The gmail_ tables number the messages rows, so the two are only ever restored together.
+export const MAIL_CACHE_TABLES = ['folders', 'messages', 'unfetchable_uids', 'gmail_accounts', 'gmail_labels', 'gmail_uids'];
 // Sessions, rate limits and other short-lived keys, tokens that are worthless minutes later,
 // and API tokens: a restore signs everyone out, and must never
 // bring back a token revoked after the backup was taken. A restore also truncates users with

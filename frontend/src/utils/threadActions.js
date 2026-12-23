@@ -6,6 +6,7 @@ import { setPendingDelete, setCompletedDelete, clearDeleteGuard, clearPendingDel
 import { archiveTargetsForFolder } from './threadedArchive.js';
 import { holdUndoable, releaseUndoable, UNDO_COMMIT_DELAY_MS } from './undoableAction.js';
 import { inboxMoveDelta, inboxShare } from './inboxBadge.js';
+import { cannotDeleteMessage, notifyGmailTrashDelete, GMAIL_TRASH_DELETE_NOTICE } from './gmailTrash.js';
 
 // Which messages a thread-wide action should actually operate on.
 //
@@ -120,11 +121,15 @@ export function runThreadAction({ messages, destination = null, commit, resolve,
     } catch (err) {
       console.error('Thread action failed:', err);
       restore();
-      addNotification({
-        type: 'error',
-        title: notification.failTitle,
-        body: err.message || notification.failBody,
-      });
+      if (err?.status === 422 && err.message) {
+        addNotification({ title: err.message, allowWrap: true });
+      } else {
+        addNotification({
+          type: 'error',
+          title: notification.failTitle,
+          body: err.message || notification.failBody,
+        });
+      }
     }
   }, UNDO_COMMIT_DELAY_MS);
 
@@ -217,8 +222,17 @@ export function deleteThread(messages, { t, addNotification, fetchThread, anchor
   // is nothing to add to one message, and a draft gone by then (sent, discarded, saved again under a
   // new id) would leave the re-read to take the rest of the conversation in its place.
   const draft = otherAccountsDraft(messages, anchorId, accountId);
+  const candidates = draft ? [draft] : takenCopies(messages, anchorId, accountId);
+  const storeState = useStore.getState();
+  const allowed = candidates.filter(message => !cannotDeleteMessage(message, storeState));
+  const blocked = candidates.length - allowed.length;
+  if (candidates.length > 0 && allowed.length === 0) {
+    notifyGmailTrashDelete(addNotification);
+    return true;
+  }
+  if (blocked > 0) notifyGmailTrashDelete(addNotification);
   return runThreadAction({
-    messages: draft ? [draft] : takenCopies(messages, anchorId, accountId),
+    messages: allowed,
     addNotification,
     beforeRemove,
     resolve: draft ? null : sparingDrafts(liveThread(fetchThread), anchorId, accountId),
@@ -227,8 +241,18 @@ export function deleteThread(messages, { t, addNotification, fetchThread, anchor
     onRemove: targets => targets.forEach(message => setPendingDelete(message.id)),
     onRestore: targets => targets.forEach(message => { clearPendingDelete(message.id); clearDeleteGuard(message.id); }),
     commit: async (targets) => {
-      await api.bulkDelete(conversationActionIds(targets));
-      targets.forEach(message => setCompletedDelete(message.id));
+      const liveState = useStore.getState();
+      const liveAllowed = targets.filter(message => !cannotDeleteMessage(message, liveState));
+      if (!liveAllowed.length) {
+        notifyGmailTrashDelete(addNotification);
+        return;
+      }
+      const result = await api.bulkDelete(conversationActionIds(liveAllowed));
+      const deletedSet = new Set(result?.deleted ?? conversationActionIds(liveAllowed));
+      liveAllowed.forEach(message => (deletedSet.has(message.id) ? setCompletedDelete(message.id) : clearDeleteGuard(message.id)));
+      if (result?.notDeleted > 0) {
+        addNotification({ title: result.notDeletedReason || GMAIL_TRASH_DELETE_NOTICE, allowWrap: true });
+      }
     },
     notification: {
       title: t('messageList.deleted.conversationTitle'),

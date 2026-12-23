@@ -988,8 +988,12 @@ export async function parseMessage(msg) {
     }
   }
 
-  // Detect attachments from body structure
-  let hasAttachments = false;
+  // The Gmail API gives a snippet with every message, HTML-escaped.
+  if (!snippet && msg.snippet) snippet = buildSnippetFromHtml(msg.snippet);
+
+  // Detect attachments from body structure. Mail loaded in bulk from the Gmail API has none, and
+  // says itself whether there are files.
+  let hasAttachments = msg.hasAttachments === true;
   if (msg.bodyStructure) {
     hasAttachments = detectAttachments(msg.bodyStructure);
   }

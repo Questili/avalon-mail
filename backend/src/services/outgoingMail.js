@@ -638,6 +638,8 @@ export async function deliverAndRecord(
   try {
     const info = await transport.sendMail(mailOptions);
     delivered = true;
+    // The Gmail API gives a message its own Message-ID. Replies will name that one.
+    if (info?.gmailMessageId) mailOptions.messageId = info.gmailMessageId;
     // A server that accepts some recipients and refuses others at RCPT still resolves, so
     // the refused ones must be reported or they are dropped without anyone knowing.
     if (Array.isArray(info?.rejected) && info.rejected.length) {

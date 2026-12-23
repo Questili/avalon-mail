@@ -11,6 +11,7 @@ import mailRoutes from './mail.js';
 import { query } from '../services/db.js';
 import { imapManager } from '../index.js';
 import { pluginRegistry } from '../plugins/registry.js';
+import { GMAIL_TRASH_DELETE_MESSAGE } from '../services/gmail/permanentDelete.js';
 
 const ACCOUNT_ID = 'c3c3c3c3-3333-4333-8333-c3c3c3c3c3c3';
 const ACCOUNT = { id: ACCOUNT_ID, user_id: 'user-1' };
@@ -30,7 +31,7 @@ describe('POST /api/mail/folders/empty — async background empty', () => {
   beforeAll(async () => { await new Promise(r => { server = buildApp().listen(0, r); }); base = `http://127.0.0.1:${server.address().port}`; });
   afterAll(async () => { await new Promise(r => server.close(r)); });
   beforeEach(() => {
-    query.mockReset(); imapManager.emptyFolder.mockReset(); imapManager.broadcast.mockReset();
+    query.mockReset(); imapManager.emptyFolder.mockReset(); imapManager.deleteFolder.mockReset(); imapManager.broadcast.mockReset();
     query.mockImplementation((sql) => {
       if (sql.includes('FROM email_accounts WHERE id = $1 AND user_id = $2')) return Promise.resolve({ rows: [ACCOUNT] });
       return Promise.resolve({ rows: [] });
@@ -104,5 +105,42 @@ describe('POST /api/mail/folders/empty — async background empty', () => {
     expect(second.status).toBe(409);
     release();                            // let the first complete so the guard clears
     await tick();
+  });
+
+  it('refuses emptying or deleting Trash on a Google OAuth account with 422 before touching anything', async () => {
+    const googleAccount = { ...ACCOUNT, oauth_provider: 'google' };
+    query.mockImplementation((sql) => {
+      if (sql.includes('FROM email_accounts WHERE id = $1 AND user_id = $2')) return Promise.resolve({ rows: [googleAccount] });
+      if (sql.includes('SELECT path FROM folders')) return Promise.resolve({ rows: [{ path: '[Gmail]/Trash' }] });
+      return Promise.resolve({ rows: [] });
+    });
+
+    const emptyRes = await empty('[Gmail]/Trash');
+    expect(emptyRes.status).toBe(422);
+    expect(await emptyRes.json()).toEqual({ error: GMAIL_TRASH_DELETE_MESSAGE });
+    expect(imapManager.emptyFolder).not.toHaveBeenCalled();
+
+    const delRes = await fetch(`${base}/api/mail/folders/delete`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ accountId: ACCOUNT_ID, path: '[Gmail]/Trash' }),
+    });
+    expect(delRes.status).toBe(422);
+    expect(await delRes.json()).toEqual({ error: GMAIL_TRASH_DELETE_MESSAGE });
+    expect(imapManager.deleteFolder).not.toHaveBeenCalled();
+  });
+
+  it('still allows emptying Spam on a Google OAuth account', async () => {
+    const googleAccount = { ...ACCOUNT, oauth_provider: 'google' };
+    imapManager.emptyFolder.mockResolvedValue(undefined);
+    query.mockImplementation((sql) => {
+      if (sql.includes('FROM email_accounts WHERE id = $1 AND user_id = $2')) return Promise.resolve({ rows: [googleAccount] });
+      if (sql.includes('SELECT path FROM folders')) return Promise.resolve({ rows: [{ path: '[Gmail]/Trash' }] });
+      return Promise.resolve({ rows: [] });
+    });
+
+    const res = await empty('[Gmail]/Spam');
+    expect(res.status).toBe(202);
+    await tick();
+    expect(imapManager.emptyFolder).toHaveBeenCalledWith(googleAccount, '[Gmail]/Spam');
   });
 });

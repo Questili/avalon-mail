@@ -133,4 +133,35 @@ describe('Sidebar: emptying a role folder names it as the sidebar does (#623)', 
     assert.equal(await chooseFromMenu('Projects', 'Delete folder'),
       'Delete folder "Projects"? All messages in it will be permanently deleted.');
   });
+
+  test('Google OAuth accounts hide Empty folder on Trash and say Spam moves to Trash', async () => {
+    const gmailAccount = { ...ACCOUNT, email_address: 'a@gmail.com', oauth_provider: 'google' };
+    const gmailFolders = [
+      { path: 'INBOX', name: 'INBOX', unread_count: 0 },
+      { path: '[Gmail]/Trash', name: 'Trash', special_use: '\\Trash', unread_count: 0 },
+      { path: '[Gmail]/Spam', name: 'Spam', special_use: '\\Junk', unread_count: 0 },
+    ];
+    await mount(gmailAccount, gmailFolders);
+
+    const trashRow = byText('span', 'Trash');
+    assert.ok(trashRow);
+    await React.act(async () => {
+      trashRow.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+    });
+    const emptyEntry = [...doc().querySelectorAll('div')].find(el => el.textContent.trim() === 'Empty folder');
+    assert.equal(emptyEntry, undefined, 'Empty folder must be hidden for Google OAuth Trash');
+
+    const spamRow = byText('span', 'Spam');
+    assert.ok(spamRow);
+    await React.act(async () => {
+      spamRow.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, clientX: 10, clientY: 10 }));
+    });
+    const spamEmpty = [...doc().querySelectorAll('button, [role="menuitem"], div')].reverse()
+      .find(el => el.textContent.trim() === 'Empty folder');
+    assert.ok(spamEmpty, 'Empty folder must remain available for Google OAuth Spam');
+    await React.act(async () => spamEmpty.click());
+    const dialogText = [...doc().querySelectorAll('p')].map(p => p.textContent);
+    assert.ok(dialogText.includes('Empty "Spam"? Its messages move to Trash.'),
+      `expected non-permanent Spam confirm, got: ${JSON.stringify(dialogText)}`);
+  });
 });

@@ -3,6 +3,8 @@ import { refreshMicrosoftToken, refreshGoogleToken } from '../routes/oauth.js';
 import { decrypt } from './encryption.js';
 import { getConnectionPolicy } from './connectionPolicy.js';
 import { resolveForConnection } from './hostValidation.js';
+import { usesGmailApi } from './providers.js';
+import { createGmailTransport } from './gmail/transport.js';
 
 // An address with another one after it gets a short wait, so a dead one fails over quickly. The
 // last address (for most servers the only one) gets as long as the budget allows, up to 30s, which
@@ -181,9 +183,15 @@ export async function createAccountSmtpTransport(inputAccount, { trackStage = fa
     }
   }
 
+  if (usesGmailApi(account)) {
+    // Loaded here because imapManager itself reaches this module through its rules.
+    const { googleAccessToken } = await import('./imapManager.js');
+    return { account, transport: createGmailTransport(account, { accessToken: googleAccessToken }) };
+  }
+
   let auth;
   if (
-    (account.oauth_provider === 'microsoft' || account.oauth_provider === 'google')
+    account.oauth_provider === 'microsoft'
     && account.oauth_access_token
   ) {
     const accessToken = decrypt(account.oauth_access_token);

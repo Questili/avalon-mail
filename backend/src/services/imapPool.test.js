@@ -404,9 +404,8 @@ describe('a dead pooled session is never handed out again (#832)', () => {
 // server had just ended, and failed with "Connection not available".
 describe('a pooled Microsoft session is retired before its login token expires', () => {
   const MS = { ...ACCOUNT, id: 'acct-ms', oauth_provider: 'microsoft', oauth_access_token: 'enc' };
-  const GMAIL = { ...ACCOUNT, id: 'acct-gm', oauth_provider: 'google', oauth_access_token: 'enc' };
   const inMinutes = (m) => new Date(Date.now() + m * 60_000).toISOString();
-  afterEach(() => { evictPool(MS.id); evictPool(GMAIL.id); });
+  afterEach(() => { evictPool(MS.id); });
 
   it('only a Microsoft login with a known expiry, outside the margin, is stamped', () => {
     const at = '2026-12-16T12:00:00Z';
@@ -502,16 +501,5 @@ describe('a pooled Microsoft session is retired before its login token expires',
     expect(hasIdlePooledClient(pools, 'acct')).toBe(false);
     pools.get('acct').clients.push({ usable: true });
     expect(hasIdlePooledClient(pools, 'acct')).toBe(true);
-  });
-
-  it('leaves a Gmail session alone however old its token', async () => {
-    const account = { ...GMAIL, oauth_token_expiry: inMinutes(60) };
-    const first = await acquirePooledClient(account);
-    expect(first.mfLoginTokenExpiry).toBeUndefined();
-    releasePooledClient(account, first);
-    vi.advanceTimersByTime(120 * 60_000);
-    const again = await acquirePooledClient(account);
-    expect(again).toBe(first);
-    releasePooledClient(account, again);
   });
 });

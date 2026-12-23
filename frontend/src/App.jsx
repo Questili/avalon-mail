@@ -61,7 +61,10 @@ export default function App() {
           }, window.location.origin);
         } else {
           opener.postMessage({
-            type: 'oauth_error', error: oauthError, signedInAs: result?.signedInAs, expected: result?.expected,
+            type: 'oauth_error',
+            error: result?.message || oauthError,
+            signedInAs: result?.signedInAs,
+            expected: result?.expected,
           }, window.location.origin);
         }
         window.close();

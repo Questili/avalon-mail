@@ -43,6 +43,7 @@ import { SNOOZED_FOLDER, unsnooze, changeSnooze, refreshCounts } from '../utils/
 import { isRoleView, listFolderScope, ROLE_VIEW_LABELS } from '../utils/roleViews.js';
 import { listRowKey, uniqueListRows } from '../utils/listRows.js';
 import { advanceSelectionAfterRemoval, registerRowOpener } from '../utils/listSelection.js';
+import { cannotDeleteMessage, notifyGmailTrashDelete, GMAIL_TRASH_DELETE_NOTICE } from '../utils/gmailTrash.js';
 import { pickMessageReplyAlias, resolveReplyRecipients, openReplyFromMessage, openForwardFromMessage, openForwardAsAttachmentFromMessage } from '../utils/composeFromMessage.js';
 import { selectedMessage, markMessageUnread } from '../utils/messageHotkeys.js';
 import { applyMarkRead, cancelScheduledMarkRead, cancelScheduledMarkReadFor, scheduleMarkReadTimer } from '../utils/markRead.js';
@@ -1248,6 +1249,11 @@ function MailboxList() {
     const key = isThreadRow ? `thread:${tid}` : message.id;
     if (pendingDeleteTimers.current.has(key)) return;
 
+    if (!isThreadRow && cannotDeleteMessage(message, useStore.getState())) {
+      notifyGmailTrashDelete(addNotification);
+      return;
+    }
+
     let deleteMessages = [message];
     try {
       // Drafts and the rest of a conversation are never deleted together (keepDraftsApart).
@@ -1257,6 +1263,14 @@ function MailboxList() {
       addNotification({ type: 'error', title: t('messageList.deleted.failTitle'), body: t('messageList.deleted.failBody') });
       return;
     }
+
+    const storeState = useStore.getState();
+    const allowedMessages = deleteMessages.filter(msg => !cannotDeleteMessage(msg, storeState));
+    if (!allowedMessages.length) {
+      if (deleteMessages.length) notifyGmailTrashDelete(addNotification);
+      return;
+    }
+    deleteMessages = allowedMessages;
 
     const ids = [...new Set(deleteMessages.map(msg => msg.id).filter(Boolean))];
     const visibleMessage = message;
@@ -1282,34 +1296,45 @@ function MailboxList() {
         if (ids.length > 1) {
           const result = await api.bulkDelete(ids);
           const deletedSet = new Set(result.deleted ?? []);
+          const notDeletedSet = new Set(result.notDeletedIds ?? []);
           ids.forEach(id => (deletedSet.has(id) ? setCompletedDelete(id) : clearDeleteGuard(id)));
-          const failedIds = ids.filter(id => !deletedSet.has(id));
-          if (failedIds.length > 0) {
+          const remainingIds = ids.filter(id => !deletedSet.has(id));
+          if (remainingIds.length > 0) {
             const idToMsg = new Map(deleteMessages.map(m => [m.id, m]));
             const failedUnreadDelta = Math.min(unreadDelta, inboxUnreadByAccount(
-              failedIds.map(id => idToMsg.get(id)).filter(m => m?.account_id === message.account_id),
+              remainingIds.map(id => idToMsg.get(id)).filter(m => m?.account_id === message.account_id),
             ).get(message.account_id) || 0);
             useStore.getState().restoreMessages([visibleMessage]);
             if (failedUnreadDelta > 0) incrementUnread(message.account_id, failedUnreadDelta);
-            addNotification({
-              type: 'error',
-              title: t('messageList.bulkDeleted.failTitle'),
-              body: t('messageList.bulkDeleted.failBody', { count: failedIds.length }),
-            });
+            if (result.notDeleted > 0) {
+              addNotification({ title: result.notDeletedReason || GMAIL_TRASH_DELETE_NOTICE, allowWrap: true });
+            }
+            const hardFailedIds = remainingIds.filter(id => !notDeletedSet.has(id));
+            if (hardFailedIds.length > 0) {
+              addNotification({
+                type: 'error',
+                title: t('messageList.bulkDeleted.failTitle'),
+                body: t('messageList.bulkDeleted.failBody', { count: hardFailedIds.length }),
+              });
+            }
           }
         } else {
           await api.deleteMessage(ids[0] || visibleMessage.id);
           ids.forEach((id) => setCompletedDelete(id));
         }
-      } catch {
+      } catch (err) {
         ids.forEach((id) => clearDeleteGuard(id));
         useStore.getState().restoreMessages([visibleMessage]);
         if (unreadDelta > 0) incrementUnread(message.account_id, unreadDelta);
-        addNotification({
-          type: 'error',
-          title: ids.length > 1 ? t('messageList.bulkDeleted.failTitle') : t('messageList.deleted.failTitle'),
-          body: ids.length > 1 ? t('messageList.bulkDeleted.failBody', { count: ids.length }) : t('messageList.deleted.failBody'),
-        });
+        if (err?.status === 422 && err.message) {
+          addNotification({ title: err.message, allowWrap: true });
+        } else {
+          addNotification({
+            type: 'error',
+            title: ids.length > 1 ? t('messageList.bulkDeleted.failTitle') : t('messageList.deleted.failTitle'),
+            body: ids.length > 1 ? t('messageList.bulkDeleted.failBody', { count: ids.length }) : t('messageList.deleted.failBody'),
+          });
+        }
       }
     }, UNDO_COMMIT_DELAY_MS);
     pendingDeleteTimers.current.set(key, { timer, message: visibleMessage, ids });
@@ -1740,26 +1765,58 @@ function MailboxList() {
 
   const handleBulkDelete = useCallback(async (ids, msgs) => {
     const key = `bulk:${ids[0]}`;
+    const storeState = useStore.getState();
     // Selected thread rows delete the whole conversation, matching the
     // single-row delete path — without this only each thread's visible
     // (newest) message was deleted and the rest of the thread survived.
-    let deleteIds = ids;
+    let resolvedPerRow;
     try {
-      const resolved = await Promise.all(msgs.map(async m => keepDraftsApart(await resolveMessagesForThreadAction(m), m.id)));
-      deleteIds = [...new Set([...ids, ...resolved.flat().map(m => m?.id).filter(Boolean)])];
+      resolvedPerRow = await Promise.all(msgs.map(async m => ({
+        row: m,
+        targets: keepDraftsApart(await resolveMessagesForThreadAction(m), m.id),
+      })));
     } catch (err) {
       console.error('Failed to load thread for bulk delete:', err.message);
+      resolvedPerRow = msgs.map(row => ({ row, targets: [row] }));
     }
+
+    const allowedRowIds = [];
+    const allowedMsgs = [];
+    const allowedDeleteIds = new Set();
+    let blockedCount = 0;
+
+    for (const { row, targets } of resolvedPerRow) {
+      const list = targets.length ? targets : [row];
+      const allowed = list.filter(m => !cannotDeleteMessage(m, storeState));
+      if (!allowed.length) blockedCount++;
+      else {
+        allowedRowIds.push(row.id);
+        allowedMsgs.push(row);
+        for (const m of allowed) if (m?.id) allowedDeleteIds.add(m.id);
+      }
+    }
+    const rowIds = new Set(msgs.map(m => m.id));
+    for (const id of ids) {
+      if (!rowIds.has(id)) allowedDeleteIds.add(id);
+    }
+
+    const deleteIds = [...allowedDeleteIds];
+    if (!deleteIds.length) {
+      if (blockedCount > 0) notifyGmailTrashDelete(addNotification);
+      return;
+    }
+    if (blockedCount > 0) notifyGmailTrashDelete(addNotification); // a selected row stays
+
     const searchOffsetBeforeRemoval = searchFetchedOffsetRef.current;
     const shouldPrefetchSearch = Boolean(useStore.getState().searchQuery.trim() && searchHasMore);
     deleteIds.forEach(id => setPendingDelete(id));
-    ids.forEach(id => removeMessage(id));
+    allowedRowIds.forEach(id => removeMessage(id));
     if (shouldPrefetchSearch) {
       prefetchSearchAfterRemoval(searchOffsetBeforeRemoval);
     }
     // A row outside INBOX takes nothing from the badge (inboxBadge.js).
     const rowUnread = msg => inboxShare(msg, parseInt(msg.unread_count) || (msg.is_read ? 0 : 1));
-    msgs.forEach(msg => {
+    allowedMsgs.forEach(msg => {
       const delta = rowUnread(msg);
       if (delta > 0) decrementUnread(msg.account_id, delta, { undoable: true });
     });
@@ -1773,30 +1830,49 @@ function MailboxList() {
       const chunks = [];
       for (let i = 0; i < deleteIds.length; i += 500) chunks.push(deleteIds.slice(i, i + 500));
       const results = await Promise.allSettled(chunks.map(chunk => api.bulkDelete(chunk)));
-      results
-        .filter(r => r.status === 'rejected')
-        .forEach(r => console.error('Bulk delete failed:', r.reason?.message));
-      const deleted = results
-        .filter(r => r.status === 'fulfilled')
-        .flatMap(r => r.value.deleted ?? []);
+      const deleted = [];
+      const notDeletedIds = [];
+      const refused422Ids = new Set();
+      let notDeletedNotice = null;
+      results.forEach((r, i) => {
+        if (r.status === 'fulfilled') {
+          deleted.push(...(r.value.deleted ?? []));
+          if (r.value.notDeletedIds?.length) notDeletedIds.push(...r.value.notDeletedIds);
+          if (r.value.notDeleted > 0 && !notDeletedNotice) {
+            notDeletedNotice = r.value.notDeletedReason || GMAIL_TRASH_DELETE_NOTICE;
+          }
+        } else if (r.reason?.status === 422) {
+          for (const id of chunks[i]) refused422Ids.add(id);
+          if (!notDeletedNotice) notDeletedNotice = r.reason.message || GMAIL_TRASH_DELETE_NOTICE;
+        } else {
+          console.error('Bulk delete failed:', r.reason?.message);
+        }
+      });
       const deletedSet = new Set(deleted);
+      const refusedSet = new Set([...notDeletedIds, ...refused422Ids]);
       deleteIds.forEach(id => (deletedSet.has(id) ? setCompletedDelete(id) : clearDeleteGuard(id)));
-      const failedIds = deleteIds.filter(id => !deletedSet.has(id));
-      if (failedIds.length > 0) {
-        const failedSet = new Set(failedIds);
-        const failedMsgs = msgs.filter(msg => failedSet.has(msg.id));
-        useStore.getState().restoreMessages(failedMsgs);
-        failedMsgs.forEach(msg => {
+      const remainingIds = deleteIds.filter(id => !deletedSet.has(id));
+      if (remainingIds.length > 0) {
+        const restoreSet = new Set(remainingIds);
+        const restoreMsgs = allowedMsgs.filter(msg => restoreSet.has(msg.id));
+        useStore.getState().restoreMessages(restoreMsgs);
+        restoreMsgs.forEach(msg => {
           const delta = rowUnread(msg);
           if (delta > 0) incrementUnread(msg.account_id, delta);
         });
-        addNotification({ type: 'error', title: t('messageList.bulkDeleted.failTitle'), body: t('messageList.bulkDeleted.failBody', { count: failedIds.length }) });
+        if (notDeletedNotice) {
+          addNotification({ title: notDeletedNotice, allowWrap: true });
+        }
+        const hardFailedIds = remainingIds.filter(id => !refusedSet.has(id));
+        if (hardFailedIds.length > 0) {
+          addNotification({ type: 'error', title: t('messageList.bulkDeleted.failTitle'), body: t('messageList.bulkDeleted.failBody', { count: hardFailedIds.length }) });
+        }
       }
       if (useStore.getState().searchQuery.trim()) {
         setSearchReloadToken(token => token + 1);
       }
     }, UNDO_COMMIT_DELAY_MS);
-    pendingDeleteTimers.current.set(key, { timer, message: msgs[0], ids: deleteIds });
+    pendingDeleteTimers.current.set(key, { timer, message: allowedMsgs[0] || msgs[0], ids: deleteIds });
     addNotification({
       title: t('messageList.bulkDeleted.title', { count: deleteIds.length }),
       body: t('messageList.bulkDeleted.body'),
@@ -1808,8 +1884,8 @@ function MailboxList() {
         clearTimeout(timer);
         pendingDeleteTimers.current.delete(key);
         deleteIds.forEach(id => clearPendingDelete(id));
-        useStore.getState().restoreMessages(msgs);
-        msgs.forEach(msg => {
+        useStore.getState().restoreMessages(allowedMsgs);
+        allowedMsgs.forEach(msg => {
           const delta = rowUnread(msg);
           if (delta > 0) incrementUnread(msg.account_id, delta);
         });
