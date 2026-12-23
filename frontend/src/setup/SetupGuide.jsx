@@ -8,8 +8,12 @@ import TurbifySignIn from './TurbifySignIn.jsx';
 
 const link = { background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 13, cursor: 'pointer', textDecoration: 'none' };
 
+// Saved, but its mail server has not answered yet, either way.
+const isConnecting = (account) => !account.sync_error && !account.last_sync;
+
 function InboxRow({ account, onFix }) {
   const broken = !!account.sync_error;
+  const connecting = isConnecting(account);
   return (
     <li style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 14px', borderTop: '1px solid var(--border-subtle)' }}>
       <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: '50%', background: account.color, flexShrink: 0 }} />
@@ -17,8 +21,8 @@ function InboxRow({ account, onFix }) {
         {account.email_address}
       </span>
       {broken && <button type="button" onClick={onFix} style={link}>Fix</button>}
-      <span style={{ fontSize: 13, color: broken ? 'var(--red)' : 'var(--green)' }}>
-        {broken ? 'Not connected' : 'Added'}
+      <span style={{ fontSize: 13, color: broken ? 'var(--red)' : connecting ? 'var(--text-tertiary)' : 'var(--green)' }}>
+        {broken ? 'Not connected' : connecting ? 'Connecting…' : 'Added'}
       </span>
     </li>
   );
@@ -57,11 +61,25 @@ export default function SetupGuide() {
 
   useEffect(() => {
     api.getIntegrationsStatus().then(d => setGoogleReady(!!d?.google?.signIn)).catch(() => {});
-    // Google's tab normally reports back by itself; when the browser has cut the two apart, coming
-    // back to this one still shows the new inbox.
-    window.addEventListener('focus', reload);
-    return () => window.removeEventListener('focus', reload);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- one listener for the screen's life
+  }, []);
+  // Google's tab normally reports back by itself; when the browser has cut the two apart, coming
+  // back to this one still shows the new inbox. An inbox that failed is left to GoogleSignIn.
+  useEffect(() => {
+    if (step !== 'gmail') return undefined;
+    const before = new Set(accounts.map(a => a.id));
+    const onFocus = () => api.getAccounts().then((next) => {
+      setAccounts(next);
+      if (next.some(a => !before.has(a.id) && !a.sync_error)) setStep('list');
+    }).catch(console.error);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [step]); // eslint-disable-line react-hooks/exhaustive-deps -- compared with the inboxes there when the step began
+  const waiting = step === 'list' && accounts.some(isConnecting);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setInterval(reload, 3000);
+    return () => clearInterval(timer);
+  }, [waiting]); // eslint-disable-line react-hooks/exhaustive-deps -- reload only uses the store
   useEffect(() => { headingRef.current?.focus(); }, [step]);
 
   const openSettings = (intent) => {

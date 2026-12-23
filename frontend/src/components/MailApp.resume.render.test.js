@@ -167,6 +167,7 @@ describe('MailApp: the account list', () => {
       return [ACCOUNT];
     };
     const error = t.mock.method(console, 'error', () => {});
+    useStore.getState().setSetupGuideOpen(false); // it refreshes a connecting inbox by itself
     useStore.setState({ accounts: [], accountsReady: false });
     root = createRoot(document.getElementById('root'));
     await React.act(async () => { root.render(React.createElement(MailApp)); });

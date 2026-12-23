@@ -38,6 +38,8 @@ export default function TurbifySignIn({ email: initialEmail = '', name: initialN
     } catch (err) {
       setError(turbifyError(err));
       setBusy(false);
+      // The refused inbox existed while the server tried it, so a list loaded meanwhile has it.
+      api.getAccounts().then(useStore.getState().setAccounts).catch(() => {});
     }
   };
 

@@ -14,10 +14,13 @@ export function rememberSetupGuide(userId, open) {
   if (userId) localStorage.setItem(KEY, `${userId}:${open ? 'open' : 'closed'}`);
 }
 
+export function setupGuideLeftOpen(userId) {
+  return localStorage.getItem(KEY) === `${userId}:open`;
+}
+
 // Shown to someone with no inboxes until they close it, and again after a reload if it was open.
 export function shouldOpenSetupGuide(userId, accounts) {
-  const saved = localStorage.getItem(KEY);
-  return accounts.length ? saved === `${userId}:open` : saved !== `${userId}:closed`;
+  return accounts.length ? setupGuideLeftOpen(userId) : localStorage.getItem(KEY) !== `${userId}:closed`;
 }
 
 export function turbifyAccount({ name, email, password }, accounts) {

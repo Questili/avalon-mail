@@ -36,7 +36,7 @@ import { openScheduledView } from '../utils/scheduledCompose.js';
 import { openSentMessage } from '../utils/openSentMessage.js';
 import { descaleCss } from '../utils/uiScaleCss.js';
 import { prefetchedOr } from '../utils/bootPrefetch.js';
-import { shouldOpenSetupGuide } from '../setup/setupGuide.js';
+import { setupGuideLeftOpen, shouldOpenSetupGuide } from '../setup/setupGuide.js';
 
 // Opens the Scheduled view at one message, highlighted (a notification link or a toast's Open).
 function openScheduledMessage(id) {
@@ -677,7 +677,8 @@ export default function MailApp() {
     };
 
     const handler = (e) => {
-      // Never intercept when the compose modal or admin panel is open, or an input is focused
+      // Never intercept when the guided setup, compose modal or admin panel is open, or an input is focused
+      if (useStore.getState().setupGuideOpen) return;
       if (composingRef.current || showAdminRef.current || paletteOpenRef.current) return;
       const tag = e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable) return;
@@ -796,6 +797,7 @@ export default function MailApp() {
   // Cmd+K / Ctrl+K opens command palette
   useEffect(() => {
     const handler = (e) => {
+      if (useStore.getState().setupGuideOpen) return;
       if (e.defaultPrevented || composingRef.current || showAdminRef.current || labelPickerRef.current) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName) || e.target?.isContentEditable) return;
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k'
@@ -824,8 +826,11 @@ export default function MailApp() {
       api.getAccounts()
         .then(accounts => { setAccounts(accounts); })
         .catch(console.error);
-      setAdminTab('accounts');
-      setShowAdmin(true);
+      // Part-way through the guided setup, that screen lists the new inbox instead.
+      if (!setupGuideLeftOpen(useStore.getState().user?.id)) {
+        setAdminTab('accounts');
+        setShowAdmin(true);
+      }
       // How the first connection went, kept in the session by the sign-in: read it (which also
       // clears it) and say so here, since no other tab is waiting for it.
       if (params.get('oauth_result')) {
@@ -847,7 +852,8 @@ export default function MailApp() {
         addNotification({
           type: 'error',
           title: t('accountErrors.signInFailed'),
-          body: wrong ? t('accountErrors.wrongAccount', wrong) : t('accountErrors.signInFailedBody'),
+          body: wrong ? t('accountErrors.wrongAccount', wrong)
+            : setupGuideLeftOpen(useStore.getState().user?.id) ? 'Choose Gmail to try again.' : t('accountErrors.signInFailedBody'),
         });
       });
     } else if (oidcSuccess) {
@@ -866,7 +872,14 @@ export default function MailApp() {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (setupGuideOpen) return <Suspense fallback={lazyFallback}><SetupGuide /></Suspense>;
+  if (setupGuideOpen) {
+    return (
+      <>
+        <Suspense fallback={lazyFallback}><SetupGuide /></Suspense>
+        <NotificationToasts />
+      </>
+    );
+  }
 
   return (
     <div style={{

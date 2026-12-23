@@ -892,7 +892,7 @@ export default function LoginPage() {
                 autoComplete="username"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
-                autoFocus={mode === 'login'}
+                autoFocus={mode === 'login' || !inviteEmail}
                 aria-describedby={mode === 'register' ? 'register-username-hint' : undefined}
                 style={{
                   width: '100%', padding: '10px 14px',
@@ -916,7 +916,7 @@ export default function LoginPage() {
               </label>
               <PasswordInput
                 key={mode}
-                autoFocus={mode === 'register'}
+                autoFocus={mode === 'register' && !!inviteEmail}
                 autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
