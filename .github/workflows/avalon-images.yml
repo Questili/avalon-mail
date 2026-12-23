@@ -1,0 +1,43 @@
+name: Avalon Flow images
+
+on:
+  push:
+    tags: ['avalon-v*']
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        part: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v6
+      - run: node avalon/brand.mjs "$RUNNER_TEMP/avalon"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Read the version
+        id: version
+        run: echo "tag=${GITHUB_REF_NAME#avalon-v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ runner.temp }}/avalon
+          file: ${{ runner.temp }}/avalon/${{ matrix.part }}/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ghcr.io/questili/avalon-mail-${{ matrix.part }}:${{ steps.version.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/Questili/avalon-mail
+            org.opencontainers.image.licenses=AGPL-3.0
+          build-args: |
+            BUILD_SHA=${{ github.sha }}
+            VITE_BUILD_SHA=${{ github.sha }}
+            APP_VERSION=${{ steps.version.outputs.tag }}
