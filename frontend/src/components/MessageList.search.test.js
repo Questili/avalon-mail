@@ -72,6 +72,7 @@ const React = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { useStore } = await import('../store/index.js');
 const MessageList = (await import('./MessageList.jsx')).default;
+const { TopBarSlots } = await import('./TopBar.jsx');
 
 const ACCOUNT = { id: 'acct-1', email_address: 'a@example.com', name: 'A', color: '#6366f1', include_in_unified_inbox: true };
 const hit = (id) => ({
@@ -82,6 +83,9 @@ const hit = (id) => ({
 
 let root;
 const container = () => dom.window.document.getElementById('root');
+// Where the desktop search field renders: the top bar.
+const searchSlot = () => dom.window.document.getElementById('top-bar')
+  || dom.window.document.body.appendChild(Object.assign(dom.window.document.createElement('div'), { id: 'top-bar' }));
 const text = () => container().textContent;
 const settle = () => React.act(async () => { await new Promise(r => setTimeout(r, 350)); });
 const respond = async (body) => { const next = pending.shift(); assert.ok(next, 'a search request was made'); await React.act(async () => { next.resolve(body); await new Promise(r => setTimeout(r, 0)); }); return next.path; };
@@ -97,7 +101,7 @@ async function mount({ mobile = false, scrollMode = 'infinite' } = {}) {
     scrollMode, pageSize: 50,
     folders: { 'acct-1': [{ path: 'INBOX', name: 'INBOX' }] },
   });
-  await React.act(async () => { root = createRoot(container()); root.render(React.createElement(MessageList)); });
+  await React.act(async () => { root = createRoot(container()); root.render(React.createElement(TopBarSlots.Provider, { value: { search: searchSlot(), account: null } }, React.createElement(MessageList))); });
 }
 const search = (q) => React.act(async () => { useStore.getState().setSearchQuery(q); });
 
@@ -189,7 +193,7 @@ describe('MessageList replacement search feedback', () => {
     test(`keeps results and announces replacement search on ${mobile ? 'mobile' : 'desktop'}`, async () => {
       await seedResults({ mobile });
       const idleElements = new Set(container().querySelectorAll('div'));
-      const input = container().querySelector('input[placeholder="messageList.search"]');
+      const input = document.querySelector('input[placeholder="messageList.search"]');
       await React.act(async () => input.focus());
       await search('Replacement');
       assert.equal(document.activeElement, input, 'typing keeps focus');
@@ -278,7 +282,7 @@ describe('MessageList replacement search feedback', () => {
     await seedResults({ mobile: true });
     await search('Replacement');
     await settle();
-    const input = container().querySelector('input[placeholder="messageList.search"]');
+    const input = document.querySelector('input[placeholder="messageList.search"]');
     const clear = input.parentElement.querySelector('button');
     assert.equal(clear.disabled, false);
     await React.act(async () => clear.click());

@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import AccountMark from './AccountMark.jsx';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '../store/index.js';
@@ -23,11 +24,10 @@ import {
 } from '../utils/sidebar.js';
 import { useMobile } from '../hooks/useMobile.js';
 import LogoMark from './LogoMark.jsx';
+import { TopBarSlots } from './TopBar.jsx';
 import ProfileModal from './ProfileModal.jsx';
 import { useUiScale, descale } from '../hooks/useUiScale.js';
 import { SNOOZED_FOLDER } from '../utils/snoozeActions.js';
-import { ROLE_VIEWS, ROLE_VIEW_LABELS, isRoleView } from '../utils/roleViews.js';
-import { ArchiveIcon, MenuPopup } from './MessageActions.jsx';
 import { SCHEDULED_VIEW } from '../utils/scheduledCompose.js';
 import { SendLaterIcon } from './SendLater.jsx';
 import { describeAccountError, needsSignIn } from '../utils/accountErrors.js';
@@ -54,8 +54,12 @@ const ICONS = {
   ),
   drafts: (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-      <path d="M12 20h9"/>
-      <path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/>
+      <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/>
+    </svg>
+  ),
+  archive: (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+      <rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 002 2h12a2 2 0 002-2V8"/><path d="M10 12h4"/>
     </svg>
   ),
   trash: (
@@ -281,10 +285,18 @@ function folderBadge(folder, folderMappings, t) {
   return unreadBadge({ count: folder.unread_count, ...counts, observedAt: folder.server_counts_at });
 }
 
+const SECTION_STYLE = { fontSize: 11.5, fontWeight: 600, letterSpacing: '0.03em', color: 'var(--text-tertiary)', padding: '16px 12px 5px' };
+const COUNT_STYLE = { fontSize: 11.5, fontWeight: 600, color: 'var(--text-tertiary)', fontVariantNumeric: 'tabular-nums' };
+
+function greeting(now = new Date()) {
+  const hour = now.getHours();
+  return hour < 12 ? 'Good morning,' : hour < 17 ? 'Good afternoon,' : 'Good evening,';
+}
+
 function badgeStyle(badge) {
   return badge.total
     ? { fontSize: 10, color: 'var(--text-tertiary)', border: '1px solid var(--border)', padding: '0 4px', borderRadius: 8 }
-    : { fontSize: 10, color: 'var(--text-tertiary)', background: 'var(--bg-elevated)', padding: '1px 5px', borderRadius: 8 };
+    : COUNT_STYLE;
 }
 
 export default function Sidebar() {
@@ -293,7 +305,7 @@ export default function Sidebar() {
   const {
     accounts, unreadCounts, selectedAccountId, selectedFolder,
     setSelectedAccount, setShowAdmin, setAdminTab, setAccountsIntent, openCompose,
-    folders, setFolders, setAccounts, user, signOut, lockScreen, sidebarCollapsed: sidebarCollapsedPref, toggleSidebar,
+    folders, setFolders, setAccounts, user, signOut, lockScreen, sidebarCollapsed: sidebarCollapsedPref,
     blockRemoteImages, setBlockRemoteImages, setMobileSidebarOpen, addNotification,
     searchAllFolders, setSearchAllFolders,
     hiddenFolders, setHiddenFolders,
@@ -304,10 +316,11 @@ export default function Sidebar() {
     accountsReady,
     sidebarWidth,
     isSidebarResizing,
-    showContacts, setShowContacts,
+    showContacts,
   } = useStore();
 
   const isMobile = useMobile();
+  const { account: accountSlot } = useContext(TopBarSlots);
   // On mobile the sidebar is always expanded (shown as an overlay drawer)
   const sidebarCollapsed = isMobile ? false : sidebarCollapsedPref;
 
@@ -450,7 +463,7 @@ export default function Sidebar() {
 
   const [showProfile, setShowProfile] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [userMenuPos, setUserMenuPos] = useState({ bottom: 0, left: 0 });
+  const [userMenuPos, setUserMenuPos] = useState({ top: 0, right: 0 });
   const [bottomExpanded, setBottomExpanded] = useState(false);
   const userMenuBtnRef = useRef(null);
   const userMenuPopoverRef = useRef(null);
@@ -473,7 +486,7 @@ export default function Sidebar() {
   const openUserMenu = () => {
     if (!userMenuBtnRef.current) return;
     const rect = userMenuBtnRef.current.getBoundingClientRect();
-    setUserMenuPos({ bottom: window.innerHeight - rect.top + 6, left: rect.left });
+    setUserMenuPos({ top: rect.bottom + 8, right: window.innerWidth - rect.right });
     setUserMenuOpen(v => !v);
   };
 
@@ -911,103 +924,62 @@ export default function Sidebar() {
       width: sidebarCollapsed ? 60 : sidebarWidth,
       minWidth: sidebarCollapsed ? 60 : sidebarWidth,
       height: isMobile ? '100%' : '100%',
-      background: 'var(--bg-secondary)',
+      background: isMobile ? 'var(--bg-secondary)' : 'var(--bg-primary)',
       borderRight: '1px solid var(--border-subtle)',
       display: 'flex',
       flexDirection: 'column',
       transition: isSidebarResizing ? 'none' : 'width 0.2s ease, min-width 0.2s ease',
       overflow: 'hidden',
     }}>
-      {/* Header */}
-      <div style={{
-        paddingTop: 'calc(var(--sat) + 16px)',
-        paddingBottom: 'calc(16px - var(--sat-trim))', paddingLeft: 12, paddingRight: 12,
-        display: 'flex', alignItems: 'center',
-        justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)',
-        minHeight: 56, flexShrink: 0,
-      }}>
-        {!sidebarCollapsed && (
+      {isMobile ? (
+        <div style={{
+          paddingTop: 'calc(var(--sat) + 12px)', paddingBottom: 'calc(12px - var(--sat-trim))', paddingLeft: 16, paddingRight: 12,
+          display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0,
+          borderBottom: '1px solid var(--border-subtle)',
+        }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <LogoMark size={24} />
-            <span style={{ display: 'flex', alignItems: 'baseline', gap: 0 }}>
-              <span style={{
-                fontFamily: "'Syne', sans-serif",
-                fontSize: 17, fontWeight: 700,
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.02em', whiteSpace: 'nowrap',
-              }}>
-                Mail
-              </span>
-              <span style={{
-                fontFamily: "'Syne', sans-serif",
-                fontSize: 17, fontWeight: 600,
-                color: 'var(--accent)',
-                letterSpacing: '-0.02em', whiteSpace: 'nowrap',
-              }}>
-                Flow
-              </span>
-            </span>
+            <LogoMark size={28} />
+            <span style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.025em', color: 'var(--text-primary)', whiteSpace: 'nowrap' }}>MailFlow</span>
           </div>
-        )}
-        <button
-          onClick={isMobile ? () => setMobileSidebarOpen(false) : toggleSidebar}
-          title={t('sidebar.toggleSidebar')}
-          className="btn-press"
-          style={{
-            background: 'transparent', border: '1px solid transparent', color: 'var(--text-secondary)',
-            cursor: 'pointer', padding: 6, borderRadius: 6, transition: 'all 0.1s',
-            display: 'flex', alignItems: 'center', justifyContent: 'center',
-            marginLeft: sidebarCollapsed ? 'auto' : 0,
-          }}
-          onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-tertiary)'; e.currentTarget.style.borderColor = 'var(--border)'; }}
-          onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.borderColor = 'transparent'; }}
-        >
-          {isMobile ? (
+          <button type="button" className="icon-btn" onClick={() => setMobileSidebarOpen(false)}
+            title={t('sidebar.toggleSidebar')} aria-label={t('sidebar.toggleSidebar')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
-          ) : (
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
-              <line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>
-            </svg>
-          )}
-        </button>
-      </div>
-
-      {/* Compose button */}
-      <div style={{ padding: '12px 10px' }}>
-        <button
-          onClick={() => openCompose({})}
-          className="btn-press"
-          style={{
-            width: '100%', padding: sidebarCollapsed ? '10px' : '10px 14px',
-            background: 'var(--accent)', border: 'none', borderRadius: 8,
-            color: 'var(--accent-text)', fontSize: 13, fontWeight: 500,
-            cursor: 'pointer', display: 'flex', alignItems: 'center',
-            justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
-            gap: 8, transition: 'opacity 0.15s',
-          }}
-          onMouseEnter={e => e.currentTarget.style.opacity = '0.85'}
-          onMouseLeave={e => e.currentTarget.style.opacity = '1'}
-        >
-          {ICONS.compose}
-          {!sidebarCollapsed && t('sidebar.compose')}
-        </button>
-      </div>
+          </button>
+        </div>
+      ) : !sidebarCollapsed && (
+        <div style={{ padding: '18px 20px 12px', flexShrink: 0 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-tertiary)' }}>{greeting()}</div>
+          <div style={{
+            fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.35, color: 'var(--text-primary)',
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textTransform: user?.displayName ? 'none' : 'capitalize',
+          }}>
+            {user?.displayName || user?.username}
+          </div>
+          <div style={{ marginTop: 6, fontSize: 11, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-tertiary)' }}>
+            {new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+          </div>
+        </div>
+      )}
 
       {/* Nav */}
-      <nav data-mailbox-sidebar="" style={{ flex: 1, overflow: 'hidden auto', padding: '4px 8px' }}>
-        {/* Unified Inbox — only shown with 2+ enabled accounts */}
-        {accounts.filter(a => a.enabled).length >= 2 && (
-          <UnifiedNavItem
-            view={isUnified && isRoleView(selectedFolder) && !showContacts ? selectedFolder : 'INBOX'}
-            active={isUnified && selectedFolder !== SNOOZED_FOLDER && !isScheduledView && !showContacts}
+      <nav data-mailbox-sidebar="" style={{ flex: 1, overflow: 'hidden auto', padding: '4px 10px 16px' }}>
+        <NavItem icon={ICONS.compose} label={t('sidebar.compose')} collapsed={sidebarCollapsed} strong onClick={() => openCompose({})} />
+        {/* The same four views across every account — only shown with 2+ enabled accounts */}
+        {accounts.filter(a => a.enabled).length >= 2 && UNIFIED_VIEWS.map(view => (
+          <NavItem
+            key={view}
+            mailboxRow
+            icon={UNIFIED_VIEW_ICONS[view]}
+            label={t(UNIFIED_VIEW_LABELS[view])}
+            active={isUnified && selectedFolder === view && !showContacts}
             collapsed={sidebarCollapsed}
-            badge={unreadCounts.total}
-            badgeStale={!unreadCounts.complete}
-            onSelect={folder => setSelectedAccount(null, folder)}
+            badge={view === 'INBOX' ? unreadCounts.total : 0}
+            badgeStale={view === 'INBOX' && !unreadCounts.complete}
+            onClick={() => setSelectedAccount(null, view)}
           />
-        )}
+        ))}
 
         {/* Snoozed (#269): every account's snoozed mail in one place, soonest back first. Shown
             while something is snoozed, and while it is open, so unsnoozing the last message does
@@ -1046,7 +1018,7 @@ export default function Sidebar() {
           if (!visibleFaves.length) return null;
           return (
             <>
-              <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--text-tertiary)', padding: '8px 10px 3px' }}>
+              <div style={SECTION_STYLE}>
                 {t('sidebar.favorites', 'Favorites')}
               </div>
               {visibleFaves.map((fav, idx) => {
@@ -1255,6 +1227,7 @@ export default function Sidebar() {
         })()}
 
         {/* Per-account */}
+        {!sidebarCollapsed && accounts.some(account => account.enabled) && <div style={SECTION_STYLE}>{t('admin.tabs.accounts')}</div>}
         {accounts.filter(account => account.enabled).map(account => {
           const countSnapshot = unreadCounts.snapshots?.[account.id];
           const accountBadge = unreadBadge({ count: unreadCounts.byAccount[account.id],
@@ -1284,9 +1257,9 @@ export default function Sidebar() {
               <div
                 data-mailbox-row=""
                 style={{
-                  display: 'flex', alignItems: 'center', gap: 8,
-                  padding: sidebarCollapsed ? '8px' : '7px 10px',
-                  borderRadius: 7, cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', gap: 11,
+                  padding: sidebarCollapsed ? '6px' : '6px 8px 6px 12px',
+                  borderRadius: 8, cursor: 'pointer',
                   background: isAccountActive ? 'var(--bg-hover)' : 'transparent',
                   transition: 'background 0.1s',
                   justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
@@ -1332,9 +1305,8 @@ export default function Sidebar() {
                   <>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{
-                        fontSize: 13, color: 'var(--text-primary)',
+                        fontSize: 13.5, fontWeight: 500, color: 'var(--text-primary)',
                         whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                        fontWeight: accountBadge ? 500 : 400,
                       }}>
                         {account.name}
                       </div>
@@ -1363,11 +1335,7 @@ export default function Sidebar() {
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                       {accountBadge && (
-                        <span title={accountBadge.title} style={{
-                          fontSize: 11, fontWeight: 600, color: 'white',
-                          background: account.color, padding: '1px 6px',
-                          borderRadius: 10, minWidth: 20, textAlign: 'center',
-                        }}>
+                        <span title={accountBadge.title} style={COUNT_STYLE}>
                           {accountBadge.text}
                         </span>
                       )}
@@ -1792,7 +1760,7 @@ export default function Sidebar() {
               }}
               style={{
                 width: 36, height: 20, borderRadius: 10, border: 'none', cursor: 'pointer',
-                background: blockRemoteImages ? 'var(--accent)' : 'var(--bg-tertiary)',
+                background: blockRemoteImages ? 'var(--accent)' : 'var(--border)',
                 position: 'relative', transition: 'background 0.2s', flexShrink: 0, padding: 0,
                 WebkitTapHighlightColor: 'transparent',
               }}
@@ -1821,7 +1789,7 @@ export default function Sidebar() {
               onClick={() => setSearchAllFolders(!searchAllFolders)}
               style={{
                 width: 36, height: 20, borderRadius: 10, border: 'none', cursor: 'pointer',
-                background: searchAllFolders ? 'var(--accent)' : 'var(--bg-tertiary)',
+                background: searchAllFolders ? 'var(--accent)' : 'var(--border)',
                 position: 'relative', transition: 'background 0.2s', flexShrink: 0, padding: 0,
                 WebkitTapHighlightColor: 'transparent',
               }}
@@ -1943,70 +1911,27 @@ export default function Sidebar() {
           )}
         </div>
       ) : (
-        <>
-          <div style={{ padding: '4px 8px', display: 'flex', justifyContent: sidebarCollapsed ? 'center' : 'flex-start' }}>
-            <button
-              onClick={() => { setShowContacts(!showContacts); if (isMobile) setMobileSidebarOpen(false); }}
-              title={t('contacts.title')}
-              style={{
-                width: 28, height: 28, borderRadius: 7,
-                border: 'none', cursor: 'pointer',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                background: showContacts ? 'var(--bg-hover)' : 'transparent',
-                color: showContacts ? 'var(--accent)' : 'var(--text-tertiary)',
-                transition: 'background 0.1s, color 0.1s',
-              }}
-              onMouseEnter={e => { if (!showContacts) { e.currentTarget.style.background = 'var(--bg-tertiary)'; e.currentTarget.style.color = 'var(--text-secondary)'; } }}
-              onMouseLeave={e => { if (!showContacts) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-tertiary)'; } }}
-            >
-              {ICONS.contacts}
-            </button>
-          </div>
-          <div style={{ padding: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-          <div
+        accountSlot && createPortal(
+          <button
+            type="button"
             ref={userMenuBtnRef}
             onClick={openUserMenu}
+            aria-label={user?.displayName || user?.username || 'Account'}
+            aria-haspopup="menu"
+            aria-expanded={userMenuOpen}
             style={{
-              display: 'flex', alignItems: 'center',
-              gap: 8, padding: sidebarCollapsed ? '7px' : '7px 10px',
-              borderRadius: 8, cursor: 'pointer',
-              background: userMenuOpen ? 'var(--bg-hover)' : 'transparent',
-              transition: 'background 0.1s',
-              justifyContent: sidebarCollapsed ? 'center' : 'flex-start',
+              width: 32, height: 32, padding: 0, borderRadius: '50%', cursor: 'pointer', overflow: 'hidden',
+              border: '1px solid var(--border)', background: 'var(--bg-tertiary)', color: 'var(--text-primary)',
+              font: 'inherit', fontSize: 13, fontWeight: 600,
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
             }}
-            onMouseEnter={e => { if (!userMenuOpen) e.currentTarget.style.background = 'var(--bg-tertiary)'; }}
-            onMouseLeave={e => { if (!userMenuOpen) e.currentTarget.style.background = 'transparent'; }}
           >
-            {user?.avatar ? (
-              <img src={user.avatar} alt="" style={{ width: 26, height: 26, borderRadius: '50%', objectFit: 'cover', flexShrink: 0 }} />
-            ) : (
-              <div style={{
-                width: 26, height: 26, borderRadius: '50%', flexShrink: 0,
-                background: 'var(--accent)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 12, fontWeight: 700, color: 'var(--accent-text)',
-              }}>
-                {((user?.displayName || user?.username || '?')[0]).toUpperCase()}
-              </div>
-            )}
-            {!sidebarCollapsed && (
-              <>
-                <span style={{
-                  flex: 1, fontSize: 13, fontWeight: 500,
-                  color: 'var(--text-primary)',
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                }}>
-                  {user?.displayName || user?.username || 'Account'}
-                </span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
-                  stroke="var(--text-tertiary)" strokeWidth="2" style={{ flexShrink: 0 }}>
-                  <polyline points="6 9 12 15 18 9"/>
-                </svg>
-              </>
-            )}
-          </div>
-        </div>
-        </>
+            {user?.avatar
+              ? <img src={user.avatar} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              : ((user?.displayName || user?.username || '?')[0]).toUpperCase()}
+          </button>,
+          accountSlot,
+        )
       )}
 
       {/* User menu — desktop popover */}
@@ -2015,8 +1940,8 @@ export default function Sidebar() {
           ref={userMenuPopoverRef}
           style={{
             position: 'fixed',
-            bottom: descale(userMenuPos.bottom, uiScale),
-            left: descale(userMenuPos.left, uiScale),
+            top: descale(userMenuPos.top, uiScale),
+            right: descale(userMenuPos.right, uiScale),
             width: 230,
             background: 'var(--bg-secondary)',
             border: '1px solid var(--border)',
@@ -2059,7 +1984,7 @@ export default function Sidebar() {
               }}
               style={{
                 width: 36, height: 20, borderRadius: 10, border: 'none', cursor: 'pointer',
-                background: blockRemoteImages ? 'var(--accent)' : 'var(--bg-tertiary)',
+                background: blockRemoteImages ? 'var(--accent)' : 'var(--border)',
                 position: 'relative', transition: 'background 0.2s', flexShrink: 0, padding: 0,
               }}
             >
@@ -2087,7 +2012,7 @@ export default function Sidebar() {
               onClick={() => setSearchAllFolders(!searchAllFolders)}
               style={{
                 width: 36, height: 20, borderRadius: 10, border: 'none', cursor: 'pointer',
-                background: searchAllFolders ? 'var(--accent)' : 'var(--bg-tertiary)',
+                background: searchAllFolders ? 'var(--accent)' : 'var(--border)',
                 position: 'relative', transition: 'background 0.2s', flexShrink: 0, padding: 0,
               }}
             >
@@ -2192,103 +2117,12 @@ const UNIFIED_VIEW_ICONS = {
   INBOX: ICONS.inbox,
   'role:sent': ICONS.sent,
   'role:drafts': ICONS.drafts,
-  'role:archive': <ArchiveIcon />,
+  'role:archive': ICONS.archive,
 };
-const UNIFIED_VIEW_LABELS = { INBOX: 'sidebar.allInboxes', ...ROLE_VIEW_LABELS };
+const UNIFIED_VIEWS = ['INBOX', 'role:drafts', 'role:sent', 'role:archive'];
+const UNIFIED_VIEW_LABELS = { INBOX: 'folders.inbox', 'role:drafts': 'folders.drafts', 'role:sent': 'folders.sent', 'role:archive': 'folders.archive' };
 
-// The All Inboxes row (#856). Its menu, at the right end, switches the row between All Inboxes and
-// Sent, Drafts or Archive across the same accounts; the row then names and opens that view. Choosing
-// Inboxes, or leaving for any other folder, puts it back to All Inboxes. The unread badge is the
-// inboxes', so it shows only on All Inboxes.
-function UnifiedNavItem({ view, active, collapsed, badge, badgeStale, onSelect }) {
-  const { t } = useTranslation();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const triggerRef = useRef(null);
-  const views = ['INBOX', ...ROLE_VIEWS];
-  const row = (
-    <NavItem
-      mailboxRow
-      icon={UNIFIED_VIEW_ICONS[view]}
-      label={t(UNIFIED_VIEW_LABELS[view])}
-      active={active}
-      collapsed={collapsed}
-      badge={view === 'INBOX' ? badge : 0}
-      badgeStale={view === 'INBOX' && badgeStale}
-      onClick={() => onSelect(view)}
-      reserveRight={collapsed ? 0 : 22}
-    />
-  );
-  if (collapsed) return row;
-  return (
-    <div style={{ position: 'relative' }}>
-      {row}
-      <button
-        ref={triggerRef}
-        type="button"
-        data-unified-view-menu=""
-        aria-label={t('sidebar.unifiedViews')}
-        aria-haspopup="menu"
-        aria-expanded={menuOpen}
-        title={t('sidebar.unifiedViews')}
-        onClick={() => setMenuOpen(open => !open)}
-        style={{
-          position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)',
-          width: 22, height: 22, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          background: 'transparent', border: 'none', borderRadius: 5, cursor: 'pointer',
-          color: 'var(--text-tertiary)', padding: 0,
-        }}
-        onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-tertiary)'; e.currentTarget.style.color = 'var(--text-primary)'; }}
-        onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-tertiary)'; }}
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" aria-hidden="true">
-          <polyline points="6 9 12 15 18 9"/>
-        </svg>
-      </button>
-      {menuOpen && (
-        <MenuPopup
-          triggerRef={triggerRef}
-          onClose={() => setMenuOpen(false)}
-          zIndex={60}
-          style={{
-            top: 'calc(100% + 4px)', right: 0, minWidth: 170, padding: 4,
-            background: 'var(--bg-secondary)', border: '1px solid var(--border)',
-            borderRadius: 8, boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
-          }}
-        >
-          {choose => views.map(v => (
-            <button
-              key={v}
-              type="button"
-              role="menuitemradio"
-              aria-checked={v === view}
-              data-unified-view={v}
-              tabIndex={-1}
-              onClick={() => choose(() => onSelect(v))}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left',
-                padding: '8px 10px', background: 'transparent', border: 'none', borderRadius: 5,
-                cursor: 'pointer', font: 'inherit', fontSize: 13,
-                color: v === view ? 'var(--text-primary)' : 'var(--text-secondary)',
-                fontWeight: v === view ? 500 : 400,
-              }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-hover)'; }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
-              onFocus={e => { e.currentTarget.style.background = 'var(--bg-hover)'; }}
-              onBlur={e => { e.currentTarget.style.background = 'transparent'; }}
-            >
-              <span style={{ flexShrink: 0, display: 'flex' }}>{UNIFIED_VIEW_ICONS[v]}</span>
-              {t(UNIFIED_VIEW_LABELS[v])}
-            </button>
-          ))}
-        </MenuPopup>
-      )}
-    </div>
-  );
-}
-
-// reserveRight: room kept clear at the right end for a control laid over the row (UnifiedNavItem's
-// view menu), which sits beside it rather than inside it, a button not being allowed in a button.
-function NavItem({ icon, label, active, collapsed, badge, badgeStale = false, badgeTitle, alert = null, onClick, mailboxRow = false, reserveRight = 0 }) {
+function NavItem({ icon, label, active, collapsed, badge, badgeStale = false, badgeTitle, alert = null, onClick, mailboxRow = false, strong = false }) {
   const navBadge = unreadBadge({ count: badge, stale: badgeStale, max: 999 });
   // The name says what the badge and the dot show: "Scheduled, Waiting to be sent: 1, Need
   // attention: 3". Only an entry with its own badge title (Scheduled) names its count.
@@ -2306,10 +2140,10 @@ function NavItem({ icon, label, active, collapsed, badge, badgeStale = false, ba
       aria-label={name || collapsedTooltip(label, collapsed)}
       style={{
         display: 'flex', alignItems: 'center',
-        gap: 8, padding: collapsed ? '9px' : `8px ${10 + reserveRight}px 8px 10px`,
-        borderRadius: 7, cursor: 'pointer',
+        gap: 12, padding: collapsed ? '10px' : '8px 12px', margin: '1px 0',
+        borderRadius: 8, cursor: 'pointer',
         background: active ? 'var(--bg-hover)' : 'transparent',
-        color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+        color: active || strong ? 'var(--text-primary)' : 'var(--text-secondary)',
         transition: 'background 0.1s, color 0.1s',
         justifyContent: collapsed ? 'center' : 'flex-start',
         position: 'relative',
@@ -2318,22 +2152,18 @@ function NavItem({ icon, label, active, collapsed, badge, badgeStale = false, ba
         if (!active) { e.currentTarget.style.background = 'var(--bg-tertiary)'; e.currentTarget.style.color = 'var(--text-primary)'; }
       }}
       onMouseLeave={e => {
-        if (!active) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }
+        if (!active) { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = strong ? 'var(--text-primary)' : 'var(--text-secondary)'; }
       }}
     >
       <span style={{ flexShrink: 0 }}>{icon}</span>
       {!collapsed && (
         <>
-          <span style={{ fontSize: 13, fontWeight: active ? 500 : 400, flex: 1 }}>{label}</span>
+          <span style={{ fontSize: 14.5, fontWeight: strong ? 600 : 500, letterSpacing: '-0.005em', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
           {alert && (
             <span data-nav-alert="" aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--red)', flexShrink: 0 }} />
           )}
           {navBadge && (
-            <span title={badgeTitle || navBadge.title} style={{
-              fontSize: 11, fontWeight: 600, color: 'var(--accent-text)',
-              background: 'var(--accent)', padding: '1px 7px',
-              borderRadius: 10, minWidth: 20, textAlign: 'center',
-            }}>
+            <span title={badgeTitle || navBadge.title} style={COUNT_STYLE}>
               {navBadge.text}
             </span>
           )}

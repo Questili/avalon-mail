@@ -3115,7 +3115,7 @@ export default function ComposeModal() {
 
   const inputStyle = {
     width: '100%', padding: '8px 12px',
-    background: 'var(--bg-tertiary)', border: 'none',
+    background: 'transparent', border: 'none',
     borderBottom: '1px solid var(--border-subtle)',
     color: 'var(--text-primary)', fontSize: 13,
     outline: 'none',
@@ -3169,7 +3169,7 @@ export default function ComposeModal() {
         zIndex: 1000, display: 'flex', flexDirection: 'column',
       } : pos ? {
         position: 'fixed', top: pos.y, left: pos.x,
-        width: customSize?.width || 540,
+        width: customSize?.width || 600,
         ...(customSize?.height ? { height: customSize.height } : { maxHeight: descaleCss('75vh') }),
         maxWidth: 'calc(100vw - 16px)',
         background: 'var(--bg-secondary)', border: '1px solid var(--border)',
@@ -3177,7 +3177,7 @@ export default function ComposeModal() {
         zIndex: 1000, display: 'flex', flexDirection: 'column',
       } : {
         position: 'fixed', bottom: 0, right: 24,
-        width: customSize?.width || 540, maxWidth: 'calc(100vw - 48px)',
+        width: customSize?.width || 600, maxWidth: 'calc(100vw - 48px)',
         ...(customSize?.height ? { height: customSize.height } : { maxHeight: descaleCss('75vh') }),
         background: 'var(--bg-secondary)', border: '1px solid var(--border)',
         borderRadius: 10,

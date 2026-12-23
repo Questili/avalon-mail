@@ -11,22 +11,23 @@
   --motion-slow:   260ms;
   --ease-standard:  cubic-bezier(0.2, 0, 0, 1);
   --ease-emphasized: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --bg-primary: #0f0f11;
-  --bg-secondary: #161619;
-  --bg-tertiary: #1e1e23;
-  --bg-elevated: #242429;
-  --bg-hover: #2a2a30;
-  --border: #2e2e35;
-  --border-subtle: #232328;
-  --text-primary: #e8e8ed;
-  --text-secondary: #9898a8;
-  --text-tertiary: #5a5a6a;
-  --accent: #7c6af7;
-  --accent-dim: #3d3569;
-  --accent-glow: rgba(124, 106, 247, 0.15);
-  --green: #4ade80;
-  --red: #f87171;
-  --amber: #fbbf24;
+  --bg-primary: #FCFCFC;
+  --bg-secondary: #FFFFFF;
+  --bg-tertiary: #F5F5F5;
+  --bg-elevated: #FFFFFF;
+  --bg-hover: #EFEFEF;
+  --border: #E2E2E2;
+  --border-subtle: #EBEBEB;
+  --text-primary: #141414;
+  --text-secondary: #4A4A4A;
+  --text-tertiary: #6E6E6E;
+  --accent: #2F58DF;
+  --accent-text: #ffffff;
+  --accent-dim: #EFF4FF;
+  --accent-glow: #F5F5F5;
+  --green: #16803C;
+  --red: #D92D20;
+  --amber: #C77700;
   /* Elevation system */
   --shadow-soft: 0 2px 8px rgba(0,0,0,0.28);
   --shadow-popover: 0 4px 20px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.04), inset 0 1px 0 rgba(255,255,255,0.05);
@@ -67,7 +68,7 @@ html, body, #root {
   padding: 0;
   background: var(--bg-primary);
   color: var(--text-primary);
-  font-family: var(--font-sans, 'DM Sans', sans-serif);
+  font-family: var(--font-sans, 'Geist', sans-serif);
   /* Prevent wide email iframes from making the entire page scroll horizontally
      on iOS Safari. Nested overflow:hidden on inner containers is not enough —
      iOS WebKit can still scroll the document itself. */
@@ -287,7 +288,7 @@ body, #root {
 .tiptap-compose .ProseMirror {
   outline: none;
   color: var(--text-primary);
-  font-family: var(--font-sans, 'DM Sans', sans-serif);
+  font-family: var(--font-sans, 'Geist', sans-serif);
   font-size: 13px;
   line-height: 1.7;
   min-height: 120px;
@@ -769,3 +770,69 @@ body, #root {
   opacity: 1;
   font-style: italic;
 }
+
+/* ── Avalon Flow ─────────────────────────────────────────────────────────── */
+[data-mailflow-theme="light"] {
+  --shadow-soft: 0 1px 2px rgba(0,0,0,0.05);
+  --shadow-popover: 0 8px 24px rgba(0,0,0,0.10), 0 1px 3px rgba(0,0,0,0.06);
+  --shadow-modal: 0 16px 48px rgba(0,0,0,0.16), 0 2px 6px rgba(0,0,0,0.06);
+  --overlay-scrim: rgba(0,0,0,0.32);
+}
+
+.nav-item svg { width: 18px; height: 18px; display: block; }
+
+.pane-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+
+.pane-handle { flex-shrink: 0; cursor: col-resize; position: relative; z-index: 10; }
+.pane-handle::after {
+  content: ''; position: absolute; top: 12px; bottom: 12px; left: calc(50% - 1px); width: 2px;
+  border-radius: 1px; background: transparent; transition: background 0.15s;
+}
+.pane-handle:hover::after { background: var(--accent); }
+
+.icon-btn {
+  width: 32px; height: 32px; padding: 0; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 1px solid transparent; border-radius: 8px;
+  color: var(--text-secondary); cursor: pointer; transition: background 0.1s, color 0.1s;
+}
+.icon-btn:hover, .icon-btn[aria-pressed="true"], .icon-btn[aria-expanded="true"] { background: var(--bg-tertiary); color: var(--text-primary); }
+.icon-btn:disabled { cursor: default; opacity: 0.6; }
+.icon-btn-outlined { border-color: var(--border-subtle); border-radius: 50%; background: var(--bg-secondary); }
+
+.outline-btn {
+  height: 32px; padding: 0 12px; flex-shrink: 0; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text-primary); font: inherit; font-size: 12.5px; font-weight: 500;
+  cursor: pointer; transition: background 0.1s, border-color 0.1s;
+}
+.outline-btn:hover { background: var(--bg-tertiary); }
+.outline-btn[aria-pressed="true"] {
+  background: var(--accent-dim); color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--bg-secondary));
+}
+
+/* A message's checkbox: a quiet outline until it is used. */
+.row-check {
+  appearance: none; -webkit-appearance: none; margin: 0; flex-shrink: 0;
+  width: 18px; height: 18px; border-radius: 5px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--bg-secondary) center / 12px no-repeat;
+  transition: border-color 0.1s, background-color 0.1s;
+}
+.row-check:hover { border-color: var(--text-tertiary); }
+.row-check:checked, .row-check:indeterminate { border-color: var(--accent); background-color: var(--accent); }
+.row-check:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E"); }
+.row-check:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round'%3E%3Cline x1='6' y1='12' x2='18' y2='12'/%3E%3C/svg%3E"); }
+
+.two-lines {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+}
+
+.reading-notices { padding: 14px 20px 0; }
+.reading-notices:empty { display: none; }

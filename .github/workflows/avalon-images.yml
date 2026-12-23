@@ -25,6 +25,8 @@ jobs:
           done
           docker save "avalon-mail-backend:$version" "avalon-mail-frontend:$version" | gzip > "$RUNNER_TEMP/images.tar.gz"
           cp docker-compose.ghcr.yml "$RUNNER_TEMP/docker-compose.yml"
+          # Kept under another name: MailFlow ignores docker-compose.override.yml in git.
+          cp avalon/deploy/compose.yml "$RUNNER_TEMP/docker-compose.override.yml"
       # Release files rather than GHCR: they are public with the repository, so servers need no login.
       - name: Publish
         env:
@@ -32,4 +34,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Avalon Flow ${GITHUB_REF_NAME#avalon-v}" \
             --notes "Built from this tag. Based on MailFlow, AGPL-3.0." \
-            "$RUNNER_TEMP/images.tar.gz" "$RUNNER_TEMP/docker-compose.yml" avalon/deploy/docker-compose.override.yml
+            "$RUNNER_TEMP/images.tar.gz" "$RUNNER_TEMP/docker-compose.yml" "$RUNNER_TEMP/docker-compose.override.yml"

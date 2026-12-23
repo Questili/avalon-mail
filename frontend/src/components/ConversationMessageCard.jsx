@@ -336,8 +336,8 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
       // The pane scrolls to this when the reader picks this message in the list.
       data-message-id={message.id}
       style={{
-        border: `1px solid ${selected ? 'var(--accent)' : 'var(--border)'}`,
-        borderRadius: 6, marginBottom: 8, background: 'var(--bg-primary)',
+        border: `1px solid ${selected ? 'color-mix(in srgb, var(--accent) 45%, var(--border))' : 'var(--border-subtle)'}`,
+        borderRadius: 10, marginBottom: 10, background: 'var(--bg-secondary)',
       }}
     >
       <button
@@ -345,11 +345,11 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
         aria-expanded={expanded}
         style={{
           width: '100%', display: 'flex', alignItems: 'baseline', gap: 8, textAlign: 'left',
-          background: 'none', border: 'none', padding: '10px 12px', cursor: 'pointer',
+          background: 'none', border: 'none', padding: '13px 16px', cursor: 'pointer',
           color: 'var(--text-primary)', font: 'inherit',
         }}
       >
-        <span style={{ fontWeight: message.is_read ? 400 : 600, flex: '0 1 auto' }}>{who}</span>
+        <span style={{ fontSize: 14, fontWeight: 600, flex: '0 1 auto' }}>{who}</span>
         {!expanded && (
           <span style={{ color: 'var(--text-secondary)', fontSize: 13, flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {message.snippet || ''}
@@ -359,7 +359,7 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
       </button>
 
       {expanded && (
-        <div style={{ padding: '0 12px 12px' }}>
+        <div style={{ padding: '0 16px 16px' }}>
           {/* The reading pane's toolbar, from the same buttons in the same order (#650), less what the
               conversation's own bar does for all of it. Reply and forward are per message, not per
               thread: replying to a conversation means replying to one message in it, and which one
@@ -368,7 +368,7 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
               too narrow for all of them (about 370 px) they wrap to a second line, rather than
               make the whole conversation scroll sideways. */}
           <div role="group" aria-label={t('shortcuts.groups.messageActions')} style={{
-            display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isMobile ? 0 : 6, rowGap: 4, margin: '0 -4px 8px',
+            display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: isMobile ? 0 : 6, rowGap: 4, margin: '0 0 12px',
           }}>
             <ReplySplitButton
               key={`reply-${message.id}`}
@@ -381,7 +381,7 @@ export default function ConversationMessageCard({ message, expanded, onToggle, o
                 <AiReplyIcon />
               </ActionBtn>
             )}
-            <ActionBtn onClick={() => openForwardFromMessage(message, { openCompose, getMessageBody: loadedBody })} label={t('message.forward')} touch={isMobile}>
+            <ActionBtn onClick={() => openForwardFromMessage(message, { openCompose, getMessageBody: loadedBody })} label={t('message.forward')} text={t('message.forward')} touch={isMobile}>
               <ForwardIcon />
             </ActionBtn>
             <div style={{ flex: 1 }} />

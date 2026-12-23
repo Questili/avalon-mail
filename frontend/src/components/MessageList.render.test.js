@@ -95,6 +95,10 @@ const { flushUndoables } = await import('../utils/undoableAction.js');
 const { resolveConversationSelection } = await import('../utils/conversation.js');
 const { openAdjacentRow } = await import('../utils/listSelection.js');
 const MessageList = (await import('./MessageList.jsx')).default;
+const { TopBarSlots } = await import('./TopBar.jsx');
+// Where the desktop search field renders: the top bar.
+const searchSlot = () => dom.window.document.getElementById('top-bar')
+  || dom.window.document.body.appendChild(Object.assign(dom.window.document.createElement('div'), { id: 'top-bar' }));
 
 const ACCOUNT = { id: 'acct-1', email_address: 'a@example.com', name: 'A', color: '#6366f1', include_in_unified_inbox: true };
 const MESSAGE = {
@@ -124,7 +128,7 @@ async function mount({ rows, threadedView, folder = 'INBOX', accountId = 'acct-1
   });
   await React.act(async () => {
     root = createRoot(container);
-    root.render(React.createElement(MessageList));
+    root.render(React.createElement(TopBarSlots.Provider, { value: { search: searchSlot(), account: null } }, React.createElement(MessageList)));
   });
 }
 
@@ -298,10 +302,6 @@ describe('MessageList — modifier-click enters multi-select (#220)', () => {
   // one action, seeded with the open message as anchor, instead of opening the clicked mail.
   const M2 = { ...MESSAGE, id: 'msg-b', uid: 2, message_id: '<m2@example.com>', subject: 'Second' };
   const M3 = { ...MESSAGE, id: 'msg-c', uid: 3, message_id: '<m3@example.com>', subject: 'Third' };
-  // Checked and unchecked checkboxes draw the same polyline; stroke-width 3 vs 2.5 is what
-  // distinguishes a CHECKED row's checkmark.
-  const CHECK = 'svg[stroke-width="3"] polyline[points="20 6 9 17 4 12"]';
-
   const clickRow = async (msgid, init = {}) => {
     // The click handler sits on the inner draggable element, and DOM events bubble upward,
     // so the dispatch has to start there, not on the [data-msgid] wrapper.
@@ -313,7 +313,7 @@ describe('MessageList — modifier-click enters multi-select (#220)', () => {
     });
   };
   const checkedRows = () => [...container.querySelectorAll('[data-msgid]')]
-    .filter(r => r.querySelector(CHECK)).map(r => r.getAttribute('data-msgid'));
+    .filter(r => r.querySelector('.row-check')?.checked).map(r => r.getAttribute('data-msgid'));
 
   test('ctrl-click seeds {open message, clicked row} and does not open the clicked mail', async () => {
     await mount({ rows: [MESSAGE, M2, M3], threadedView: false });
@@ -1432,7 +1432,7 @@ describe('MessageList — category totals (#597)', () => {
     useStore.setState({ categorizationEnabled: false, activeGtdTab: null });
     await mount({ rows: [MESSAGE], threadedView: false, accounts: [{ ...ACCOUNT, categorization_enabled: true }] });
     await React.act(async () => { await new Promise(r => setTimeout(r, 0)); });
-    assert.ok([...container.querySelectorAll('span[title="Cached results matching this filter"]')].length > 0);
+    assert.ok([...container.querySelectorAll('span[title="Messages matching this filter"]')].length > 0);
     useStore.setState({ categorizationEnabled: false });
     ROUTES = {};
   });
@@ -1605,7 +1605,7 @@ describe('MessageList — a cold launch', () => {
     useStore.setState({ accountsReady: false, messages: [], loadingMessages: false });
     await React.act(async () => {
       root = createRoot(container);
-      root.render(React.createElement(MessageList));
+      root.render(React.createElement(TopBarSlots.Provider, { value: { search: searchSlot(), account: null } }, React.createElement(MessageList)));
     });
     assert.ok(container.querySelector('.skeleton-line'), 'loading rows while the accounts load');
     assert.ok(!container.textContent.includes('messageList.emptyInbox'), 'not "no messages"');
@@ -1647,7 +1647,8 @@ describe('MessageList — select-all box scope and mixed state (#741)', () => {
     assert.equal(box().getAttribute('aria-label'), 'messageList.deselectAll');
 
     await clickBox();
-    assert.equal(box(), null, 'clearing the selection closes the bar');
+    assert.equal(box().checked, false, 'clearing the selection leaves the list\'s own empty box');
+    assert.equal(box().indeterminate, false);
   });
 
   test('paginated mode names the page', async (t) => {
@@ -1988,7 +1989,6 @@ describe('MessageList — the spam shortcut (#793)', () => {
     [S1, S2, S3] = [1, 2, 3].map(n => ({ ...MESSAGE, id: `sp${run}-${n}`, uid: 30 + run * 3 + n, message_id: `<sp${run}-${n}@example.com>`, subject: `Spam test ${n}` }));
   });
   const FOLDERS = [{ path: 'INBOX', name: 'INBOX' }, { path: 'Junk', name: 'Junk', special_use: '\\Junk' }];
-  const CHECK = 'svg[stroke-width="3"] polyline[points="20 6 9 17 4 12"]';
   const select = async (...ids) => {
     await React.act(async () => { useStore.getState().setSelectedMessage(ids[0]); });
     for (const id of ids.slice(1)) {
@@ -1997,7 +1997,7 @@ describe('MessageList — the spam shortcut (#793)', () => {
         (row.querySelector('[draggable]') || row).dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
       });
     }
-    const checked = [...container.querySelectorAll('[data-msgid]')].filter(r => r.querySelector(CHECK)).map(r => r.getAttribute('data-msgid'));
+    const checked = [...container.querySelectorAll('[data-msgid]')].filter(r => r.querySelector('.row-check')?.checked).map(r => r.getAttribute('data-msgid'));
     assert.deepEqual(checked.sort(), [...ids].sort(), 'precondition: the rows are selected');
   };
   const rowIds = () => [...container.querySelectorAll('[data-msgid]')].map(r => r.getAttribute('data-msgid'));
@@ -2068,11 +2068,11 @@ describe('MessageList — the spam shortcut (#793)', () => {
 describe('MessageList — Escape in the search box', () => {
   const A = { ...MESSAGE, id: 'esc-1', uid: 71, message_id: '<esc1@example.com>' };
   const B = { ...MESSAGE, id: 'esc-2', uid: 72, message_id: '<esc2@example.com>' };
-  const searchBox = () => container.querySelector('input[placeholder="messageList.search"]');
+  const searchBox = () => dom.window.document.querySelector('input[placeholder="messageList.search"]');
   const escapeIn = el => React.act(async () => {
     el.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
   });
-  const checked = () => [...container.querySelectorAll('[data-msgid]')].filter(r => r.querySelector('svg[stroke-width="3"] polyline[points="20 6 9 17 4 12"]')).length;
+  const checked = () => [...container.querySelectorAll('[data-msgid]')].filter(r => r.querySelector('.row-check')?.checked).length;
 
   test('leaves the field and keeps the query', async () => {
     await mount({ rows: [A, B], threadedView: false });

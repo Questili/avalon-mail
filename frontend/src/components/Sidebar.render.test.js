@@ -61,6 +61,7 @@ const React = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { useStore } = await import('../store/index.js');
 const Sidebar = (await import('./Sidebar.jsx')).default;
+const { TopBarSlots } = await import('./TopBar.jsx');
 const { applyDeleteGuard, clearDeleteGuard } = await import('../utils/pendingDeletes.js');
 
 const ACCOUNT = { id: 'acct-1', email_address: 'a@example.com', name: 'A', color: '#6366f1', enabled: true, include_in_unified_inbox: true };
@@ -91,7 +92,9 @@ async function mount({ collapsed = [], hidden = [], state = {} }) {
   });
   await React.act(async () => {
     root = createRoot(dom.window.document.getElementById('root'));
-    root.render(React.createElement(Sidebar));
+    // The account button renders into the top bar's slot.
+    const slot = dom.window.document.querySelector('#top-bar') || dom.window.document.body.appendChild(Object.assign(dom.window.document.createElement('div'), { id: 'top-bar' }));
+    root.render(React.createElement(TopBarSlots.Provider, { value: { search: null, account: slot } }, React.createElement(Sidebar)));
   });
 }
 
@@ -280,7 +283,7 @@ describe('Sidebar: Sign out', () => {
     let calls = 0;
     try {
       await mount({ state: { user: { id: 'u1', username: 'alice' }, signOut: async () => { calls++; } } });
-      await React.act(async () => { byText('alice').click(); });
+      await React.act(async () => { (dom.window.document.querySelector('#top-bar button') || byText('alice')).click(); });
       const item = byText('sidebar.signOut');
       assert.ok(item, 'expected Sign out');
       await React.act(async () => { item.click(); });
@@ -483,65 +486,31 @@ describe('Sidebar: a favorite whose folder is gone', () => {
   });
 });
 
-// #856: the All Inboxes row's menu switches it between All Inboxes and Sent, Drafts or Archive
-// across the same accounts. The row then names and opens that view.
-describe('Sidebar: the All Inboxes view menu', () => {
+// #856: the inboxes, Drafts, Sent and Archive across every account, each a row of its own.
+describe('Sidebar: the views across accounts', () => {
   const SECOND = { ...ACCOUNT, id: 'acct-2', email_address: 'b@example.com', name: 'B' };
-  const unifiedRow = () => [...dom.window.document.querySelectorAll('[data-mailbox-row]')]
-    .find(el => /^sidebar\.all/.test(el.textContent));
-  const trigger = () => dom.window.document.querySelector('[data-unified-view-menu]');
+  const rows = () => [...dom.window.document.querySelectorAll('.nav-item[data-mailbox-row]')];
   const mountTwo = (state = {}) => mount({ state: {
     accounts: [ACCOUNT, SECOND], folders: { 'acct-1': FOLDERS, 'acct-2': [] },
     unreadCounts: { total: 4, byAccount: { 'acct-1': 4 }, complete: true }, ...state,
   } });
 
-  test('no menu with a single account, which has no All Inboxes row', async () => {
+  test('a single account has none', async () => {
     await mount({});
-    assert.equal(trigger(), null);
+    assert.deepEqual(rows(), []);
   });
 
-  test('the menu offers the four views, the current one checked', async () => {
+  test('four rows, the unread count on the inbox alone', async () => {
     await mountTwo({ selectedAccountId: null, selectedFolder: 'INBOX' });
-    assert.equal(trigger().getAttribute('aria-expanded'), 'false');
-    await React.act(async () => { trigger().click(); });
-    assert.equal(trigger().getAttribute('aria-expanded'), 'true');
-    const items = [...dom.window.document.querySelectorAll('[role="menuitemradio"]')];
-    assert.deepEqual(items.map(i => i.dataset.unifiedView), ['INBOX', 'role:sent', 'role:drafts', 'role:archive']);
-    assert.deepEqual(items.map(i => i.getAttribute('aria-checked')), ['true', 'false', 'false', 'false']);
-    assert.equal(dom.window.document.activeElement, items[0], 'focus moves into the menu');
+    assert.deepEqual(rows().map(r => r.textContent), ['folders.inbox4', 'folders.drafts', 'folders.sent', 'folders.archive']);
   });
 
-  test('picking Sent opens it with no account selected, and the row then names it, without the inbox badge', async () => {
-    await mountTwo({ selectedAccountId: null, selectedFolder: 'INBOX' });
-    assert.equal(unifiedRow().textContent, 'sidebar.allInboxes4');
-    await React.act(async () => { trigger().click(); });
-    await React.act(async () => { dom.window.document.querySelector('[data-unified-view="role:sent"]').click(); });
+  test('a row opens its view with no account selected, and is then the active one', async () => {
+    await mountTwo({ selectedAccountId: 'acct-1', selectedFolder: 'INBOX' });
+    assert.ok(!rows().some(r => r.className.includes('nav-item-active')));
+    await React.act(async () => { rows()[2].click(); });
     assert.equal(useStore.getState().selectedAccountId, null);
     assert.equal(useStore.getState().selectedFolder, 'role:sent');
-    assert.equal(dom.window.document.querySelector('[role="menu"]'), null, 'the menu closes');
-    assert.equal(unifiedRow().textContent, 'sidebar.allSent');
-    assert.ok(unifiedRow().className.includes('nav-item-active'));
-    assert.equal(dom.window.document.activeElement, trigger(), 'focus goes back to the button');
-  });
-
-  test('the row reopens the view it names, and leaving for a folder puts it back to All Inboxes', async () => {
-    await mountTwo({ selectedAccountId: null, selectedFolder: 'role:archive' });
-    assert.equal(unifiedRow().textContent, 'sidebar.allArchive');
-    await React.act(async () => { unifiedRow().click(); });
-    assert.equal(useStore.getState().selectedFolder, 'role:archive');
-    await React.act(async () => { useStore.getState().setSelectedAccount('acct-1', 'INBOX'); });
-    assert.equal(unifiedRow().textContent, 'sidebar.allInboxes4');
-    assert.ok(!unifiedRow().className.includes('nav-item-active'));
-  });
-
-  test('Escape closes the menu and puts focus back on the button', async () => {
-    await mountTwo({ selectedAccountId: null, selectedFolder: 'INBOX' });
-    await React.act(async () => { trigger().click(); });
-    const menu = dom.window.document.querySelector('[role="menu"]');
-    await React.act(async () => {
-      menu.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    });
-    assert.equal(dom.window.document.querySelector('[role="menu"]'), null);
-    assert.equal(dom.window.document.activeElement, trigger());
+    assert.deepEqual(rows().map(r => r.className.includes('nav-item-active')), [false, false, true, false]);
   });
 });

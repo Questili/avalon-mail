@@ -372,14 +372,25 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   return (
     <div ref={paneRef} style={{ ...fill, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
       {mobileBackBar}
+      {/* The phone's back bar already carries the subject. */}
+      {!hasBackBar && (
+        <h2 style={{
+          margin: 0, padding: '16px 20px 0', flexShrink: 0,
+          fontSize: 18, fontWeight: 600, lineHeight: 1.35, letterSpacing: '-0.01em',
+          color: 'var(--text-primary)', overflowWrap: 'anywhere', background: 'var(--bg-secondary)',
+        }}>
+          {threadSubject && threadSubject !== '(no subject)' ? threadSubject : t('message.noSubject')}
+        </h2>
+      )}
+
       {/* Thread-level actions, the way Gmail does it: archiving a conversation archives all of it,
           so the reader does not file the same thread message by message. The reading pane's buttons,
           in its order and pinned at the top as its toolbar is (#650); snooze, which the reading pane
           keeps in its menu, sits with the other ways of putting the conversation away. */}
       <div role="group" aria-label={t('message.conversationActions')} style={{
-        padding: isMobile ? '0 8px' : '8px 16px', borderBottom: '1px solid var(--border-subtle)',
-        display: 'flex', alignItems: 'center', gap: isMobile ? 0 : 6, flexShrink: 0,
-        background: 'var(--bg-primary)',
+        padding: isMobile ? '0 8px' : '10px 14px 12px', borderBottom: '1px solid var(--border-subtle)',
+        display: 'flex', alignItems: 'center', gap: isMobile ? 0 : 4, flexShrink: 0,
+        background: 'var(--bg-secondary)',
       }}>
         <ActionBtn onClick={() => runAction('archive', archiveThread)} label={t('message.archive')} title={withShortcut(t('message.archive'), 'archive')} touch={isMobile}>
           <ArchiveIcon />
@@ -402,17 +413,6 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
           <TrashIcon />
         </ActionBtn>
       </div>
-
-      {/* The phone's back bar already carries the subject. */}
-      {!hasBackBar && (
-        <h2 style={{
-          margin: 0, padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)', flexShrink: 0,
-          fontSize: 17, fontWeight: 600, lineHeight: 1.3, fontFamily: 'var(--font-display)',
-          color: 'var(--text-primary)', overflowWrap: 'anywhere', background: 'var(--bg-primary)',
-        }}>
-          {threadSubject && threadSubject !== '(no subject)' ? threadSubject : t('message.noSubject')}
-        </h2>
-      )}
 
       {picker && (
         <ContextMenu
@@ -457,7 +457,7 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
         // otherwise push the pane past its share of the row.
         style={{
           flex: 1, minWidth: 0,
-          padding: 12, overflowY: 'auto',
+          padding: isMobile ? 12 : 16, overflowY: 'auto',
           background: 'var(--bg-primary)',
         }}
       >

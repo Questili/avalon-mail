@@ -1,10 +1,13 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useState } from 'react';
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import AccountMark from './AccountMark.jsx';
 import { useTranslation } from 'react-i18next';
 import { useStore, selectSelectedMessageMid, selectSelectedMessageAccountId } from '../store/index.js';
 import { api } from '../utils/api.js';
 import { LAYOUTS } from '../layouts.js';
-import { senderColor } from '../themes.js';
+import { senderAvatarStyle } from '../themes.js';
+import { closeOpenMessage } from '../utils/closeMessage.js';
+import { TopBarSlots } from './TopBar.jsx';
 import { useMobile, useCoarsePointer } from '../hooks/useMobile.js';
 import { isAccountInUnifiedInbox } from '../utils/unifiedInbox.js';
 import { shouldSyncFolder, folderSyncKey } from '../utils/folderSync.js';
@@ -24,10 +27,9 @@ import UndoBar from './UndoBar.jsx';
 import { useUndoBarHost } from '../hooks/useUndoBarHost.js';
 import ScheduledList from './ScheduledList.jsx';
 import { SCHEDULED_VIEW } from '../utils/scheduledCompose.js';
-import { applyListOrder, isSortableList, isStarredRow, listOrderFor } from '../utils/listSort.js';
+import { applyListOrder, isDefaultListOrder, isSortableList, isStarredRow, listOrderFor } from '../utils/listSort.js';
 import ListSortMenu from './ListSortMenu.jsx';
 import { useListFirst } from '../hooks/useListFirst.js';
-import { useHeaderControlsFit } from '../hooks/useHeaderControlsFit.js';
 import GtdTabList from './GtdTabList.jsx';
 import { useUiScale, descale } from '../hooks/useUiScale.js';
 import { loadAccountFolders } from '../hooks/useAccountFolders.js';
@@ -96,7 +98,6 @@ const MANUAL_SYNC_FALLBACK_MS = [5000, 15000];
 
 // One height for the desktop list toolbar's controls, text and icon alike, so they line up (#766).
 // The mobile toolbar keeps its 44px touch targets.
-const TOOLBAR_CONTROL_HEIGHT = 24;
 
 const SWIPE_ACTIONS = {
   archive: { color: 'var(--amber, #d97706)' },
@@ -193,7 +194,7 @@ function MailboxList() {
     decrementUnread, incrementUnread, adjustUnread, addNotification, notifications, removeNotification,
     searchQuery, setSearchQuery, setIsSearching,
     searchResults, setSearchResults, openCompose, accountsReady, accounts,
-    messagesRefreshToken, layout, setLayout, pageSize, setPageSize, scrollMode,
+    messagesRefreshToken, layout, setLayout, pageSize, scrollMode,
     setMobileSidebarOpen, unreadCounts, showContacts, setShowContacts,
     threadedView: threadedSetting, expandedThreadId, setExpandedThreadId,
     threadMessages, setThreadMessages, clearThreadMessages, loadingThread, setLoadingThread,
@@ -265,8 +266,7 @@ function MailboxList() {
   const isNarrow = !isColumn && currentLayout.listWidth != null && currentLayout.listWidth <= 260;
   // The desktop header uses its two-row form in narrow layouts, and in any list too narrow for
   // the title and every control on one row (a list dragged narrower, long labels, a large count).
-  const headerFit = useHeaderControlsFit(!isMobile && !isNarrow, { gap: 4, columnGap: 6 });
-  const headerCompact = isNarrow || !headerFit.fits;
+  const { search: searchSlot } = useContext(TopBarSlots);
 
   // Apply the optimistic delete and read guards to a batch of messages from the server
   // (utils/pendingDeletes.js, utils/pendingReads.js), against the rows shown now.
@@ -2990,7 +2990,10 @@ function MailboxList() {
   const label = searchQuery.trim()
     ? `Search: "${searchQuery}"`
     : isSnoozedView ? t('sidebar.snoozed') : isRoleViewList ? t(ROLE_VIEW_LABELS[selectedFolder])
-      : isUnified ? t('sidebar.allInboxes') : folderLabel;
+      : isUnified || selectedFolder === 'INBOX' ? t('folders.inbox') : folderLabel;
+  const sublabel = selectedAccount
+    ? [selectedAccount.name, selectedAccount.email_address].filter(Boolean).join(' · ')
+    : 'All accounts';
   // The scope note names the folder as the header does outside a search.
   const searchScopeLabel = isSnoozedView ? t('sidebar.snoozed') : folderLabel;
   // From Trash the note offers no widening: the server's all-folder search skips Trash.
@@ -3000,6 +3003,31 @@ function MailboxList() {
   const roleViewFolderCounts = isRoleViewList
     ? (roleViewFolders || []).map(rf => folders[rf.accountId]?.find(f => f.path === rf.path))
     : [];
+  const searchStatus = isSearching && (
+    <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+      <div aria-hidden="true" style={{
+        width: 14, height: 14, flexShrink: 0,
+        border: '2px solid var(--border)', borderTopColor: 'var(--accent)',
+        borderRadius: '50%', animation: 'spin 0.8s linear infinite',
+      }} />
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('messageList.searching')}</span>
+    </div>
+  );
+  // Headings between the days, where the list runs by date, newest first.
+  const datedList = !searchQuery.trim() && !isSnoozedView && isDefaultListOrder(listOrder);
+  const dayHeading = (message, previous) => {
+    const group = datedList && dayGroup(message.date);
+    if (!group || (previous && dayGroup(previous.date) === group)) return null;
+    return (
+      <div style={{
+        display: 'flex', alignItems: 'center', gap: 12, padding: '14px 16px 6px',
+        fontSize: 11, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-tertiary)',
+      }}>
+        {group}
+        <span style={{ flex: 1, height: 1, background: 'var(--border-subtle)' }} />
+      </div>
+    );
+  };
   const headerUnread = isSnoozedView && isUnified ? 0
     : isRoleViewList ? roleViewFolderCounts.reduce((sum, f) => sum + (f?.unread_count || 0), 0)
     : isUnified ? unreadCounts.total
@@ -3107,16 +3135,14 @@ function MailboxList() {
   const closeBulkPickerAfterAction = () => { setShowFolderPicker(false); clearSelection(); };
 
   return (
-    <div style={{
+    <div className={isMobile ? undefined : 'pane-card'} style={{
       width: isMobile || isColumn || listFirst ? '100%' : 'var(--list-width)',
       minWidth: isMobile ? undefined : (isColumn ? undefined : 180),
       flex: isMobile ? 1 : (isColumn ? '0 0 42%' : undefined),
       minHeight: isColumn && !isMobile ? 0 : undefined,
-      borderRight: (isMobile || isColumn) ? 'none' : '1px solid var(--border-subtle)',
-      borderBottom: (!isMobile && isColumn) ? '1px solid var(--border-subtle)' : 'none',
-      display: 'flex', flexDirection: 'column',
+      display: 'flex', flexDirection: 'column', boxSizing: 'border-box', flexShrink: isMobile || isColumn ? undefined : 0,
       height: (isMobile || isColumn) ? undefined : '100%',
-      background: 'var(--bg-primary)',
+      background: isMobile ? 'var(--bg-primary)' : undefined,
     }}>
 
       {/* ── Mobile header ───────────────────────────────────────────────── */}
@@ -3279,328 +3305,10 @@ function MailboxList() {
       )}
 
       {/* ── Desktop header ──────────────────────────────────────────────── */}
-      {!isMobile && <div style={{
-        padding: '14px 16px 10px', borderBottom: '1px solid var(--border-subtle)',
-        boxShadow: listScrolled ? '0 1px 10px rgba(0,0,0,0.2)' : 'none',
-        transition: 'box-shadow 0.2s ease',
-      }}>
-        {/* Title row: label, then count + controls. When the title and every control do not fit on one
-            row, the header takes its two-row form (headerCompact), with Sort, Unread, page size and layout
-            on the row below. In a list narrower still, the controls wrap below the title, right-aligned,
-            instead of squeezing the title away (#766). */}
-        <div ref={headerFit.rowRef} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, rowGap: 6, marginBottom: headerCompact ? 6 : 10 }}>
-          <h2 ref={headerFit.titleRef} style={{
-            margin: 0, fontSize: 15, fontWeight: 600,
-            color: 'var(--text-primary)',
-            // Shrinks but never grows, so its scrollWidth is the title's own width in both header
-            // forms (useHeaderControlsFit); the controls' marginLeft: 'auto' keeps them right-aligned.
-            flex: '0 1 auto', minWidth: 0,
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            display: 'flex', alignItems: 'center',
-          }}>
-            {isSnoozedView && !searchQuery ? (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" role="img" aria-label={t('sidebar.snoozed')}>
-                  <title>{t('sidebar.snoozed')}</title>
-                  <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
-                </svg>
-              ) : isAllInboxes && !searchQuery ? (
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>
-                <path d="M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/>
-              </svg>
-            ) : showInboxIcon ? (
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={accountColor} strokeWidth="2">
-                <polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/>
-                <path d="M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/>
-              </svg>
-            ) : label}
-          </h2>
-          <div ref={headerFit.controlsRef} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
-            {!searchQuery && (
-              <span title={isSnoozedView && isUnified ? 'Snoozed messages in every account' : filteredCount ? 'Cached results matching this filter' : !headerCountKnown ? 'Mailbox count not yet available' : headerCountStale ? 'Last observed mailbox count; awaiting server refresh' : 'Messages reported by the mail server'} style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>
-                {/* The Snoozed view across accounts (#269) counts what the list returned: every account's Snoozed folder. */}
-                {filteredCount || (isSnoozedView && isUnified) ? messagesTotal : !headerCountKnown ? '—' : `${headerCountStale ? '~' : ''}${headerServerTotal}`}
-              </span>
-            )}
-            {/* Sync button */}
-            <button
-              onClick={handleSync}
-              disabled={syncing}
-              title={selectedAccountId ? t('messageList.syncAccount') : t('messageList.syncAll')}
-              style={{
-                background: 'none', border: '1px solid transparent',
-                borderRadius: 6, padding: '0 6px', height: TOOLBAR_CONTROL_HEIGHT, boxSizing: 'border-box',
-                color: syncing ? 'var(--accent)' : 'var(--text-tertiary)',
-                cursor: syncing ? 'not-allowed' : 'pointer',
-                display: 'flex', alignItems: 'center',
-                transition: 'color 0.15s, border-color 0.15s',
-              }}
-              onMouseEnter={e => { if (!syncing) { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.borderColor = 'var(--border)'; }}}
-              onMouseLeave={e => { if (!syncing) { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.borderColor = 'transparent'; }}}
-            >
-              <svg
-                width="14" height="14" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" strokeWidth="2"
-                style={{ animation: syncing ? 'spin 0.8s linear infinite' : 'none' }}
-              >
-                <polyline points="23 4 23 10 17 10"/>
-                <polyline points="1 20 1 14 7 14"/>
-                <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/>
-              </svg>
-            </button>
-
-            {/* Layout picker — one-row header only; the two-row form renders it in the controls row below */}
-            {!headerCompact && (
-              <div style={{ position: 'relative' }} ref={layoutPickerRef}>
-                <button
-                  onClick={() => {
-                    if (!showLayoutPicker) {
-                      const rect = layoutPickerRef.current.getBoundingClientRect();
-                      setLayoutPickerPos({ top: rect.bottom + 6, right: window.innerWidth - rect.right });
-                    }
-                    setShowLayoutPicker(v => !v);
-                  }}
-                  title={t('messageList.changeLayout')}
-                  style={{
-                    background: showLayoutPicker ? 'var(--accent-dim)' : 'none',
-                    border: `1px solid ${showLayoutPicker ? 'var(--accent)' : 'transparent'}`,
-                    borderRadius: 6, padding: '0 6px', height: TOOLBAR_CONTROL_HEIGHT, boxSizing: 'border-box',
-                    color: showLayoutPicker ? 'var(--accent)' : 'var(--text-tertiary)',
-                    cursor: 'pointer', display: 'flex', alignItems: 'center',
-                    transition: 'color 0.15s, border-color 0.15s, background 0.15s',
-                  }}
-                  onMouseEnter={e => { if (!showLayoutPicker) { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.borderColor = 'var(--border)'; }}}
-                  onMouseLeave={e => { if (!showLayoutPicker) { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.borderColor = 'transparent'; }}}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="3" y="3" width="18" height="5" rx="1"/>
-                    <rect x="3" y="11" width="8" height="10" rx="1"/>
-                    <rect x="13" y="11" width="8" height="10" rx="1"/>
-                  </svg>
-                </button>
-
-                {showLayoutPicker && layoutPickerPos && (
-                  <div style={{
-                    position: 'fixed', top: descale(layoutPickerPos.top, uiScale), right: descale(layoutPickerPos.right, uiScale),
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 10,
-                    boxShadow: 'var(--shadow-popover)',
-                    minWidth: 200,
-                    zIndex: 1000,
-                    padding: '6px 0',
-                  }}>
-                    <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-tertiary)', padding: '4px 12px 6px' }}>
-                      {t('messageList.layout', 'Layout')}
-                    </div>
-                    {Object.entries(LAYOUTS).map(([key, def]) => {
-                      const isActive = layout === key;
-                      return (
-                        <div
-                          key={key}
-                          onClick={() => { setLayout(key); setShowLayoutPicker(false); }}
-                          style={{
-                            display: 'flex', alignItems: 'center', gap: 10,
-                            padding: '7px 12px', cursor: 'pointer',
-                            background: isActive ? 'var(--accent-dim)' : 'transparent',
-                            transition: 'background 0.08s',
-                          }}
-                          onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'; }}
-                          onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
-                        >
-                          <span style={{ fontSize: 13, color: isActive ? 'var(--accent)' : 'var(--text-primary)', fontWeight: isActive ? 500 : 400, flex: 1 }}>
-                            {t(def.labelKey, def.label)}
-                          </span>
-                          {isActive && (
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5">
-                              <polyline points="20 6 9 17 4 12"/>
-                            </svg>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* In wide layouts, keep filter + page size inline */}
-            {!headerCompact && (
-              <>
-                {sortable && <ListSortMenu accountId={selectedAccountId} folder={selectedFolder} />}
-                {/* Filter unread */}
-                <button
-                  onClick={() => setUnreadOnly(!unreadOnly)}
-                  title={unreadOnly ? t('messageList.showAll') : t('messageList.unreadOnly')}
-                  style={{
-                    background: unreadOnly ? 'var(--accent-dim)' : 'none',
-                    border: `1px solid ${unreadOnly ? 'var(--accent)' : 'var(--border)'}`,
-                    borderRadius: 6, padding: '0 8px', height: TOOLBAR_CONTROL_HEIGHT, boxSizing: 'border-box',
-                    color: unreadOnly ? 'var(--accent)' : 'var(--text-tertiary)',
-                    cursor: 'pointer', fontSize: 11, fontWeight: 500,
-                    display: 'flex', alignItems: 'center',
-                  }}
-                >
-                  {t('messageList.unread')}
-                </button>
-                {/* Page size */}
-                <select
-                  value={pageSize}
-                  onChange={e => setPageSize(parseInt(e.target.value))}
-                  title={t('messageList.messagesPerPage')}
-                  style={{
-                    background: 'var(--bg-tertiary)', border: '1px solid var(--border)',
-                    borderRadius: 6, padding: '0 6px', height: TOOLBAR_CONTROL_HEIGHT, boxSizing: 'border-box',
-                    color: 'var(--text-tertiary)', cursor: 'pointer',
-                    fontSize: 11, outline: 'none',
-                  }}
-                >
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                  <option value={200}>200</option>
-                </select>
-              </>
-            )}
-            {/* Select / cancel selection */}
-            <button
-              onClick={() => selectionMode ? clearSelection() : setSelectionModeActive(true)}
-              title={selectionMode ? t('common.cancel') : t('messageList.selectMessages')}
-              style={{
-                background: selectionMode ? 'var(--accent-dim)' : 'none',
-                border: `1px solid ${selectionMode ? 'var(--accent)' : 'transparent'}`,
-                borderRadius: 6, padding: '0 6px', height: TOOLBAR_CONTROL_HEIGHT, boxSizing: 'border-box',
-                color: selectionMode ? 'var(--accent)' : 'var(--text-tertiary)',
-                cursor: 'pointer', display: 'flex', alignItems: 'center',
-                transition: 'color 0.15s, border-color 0.15s, background 0.15s',
-              }}
-              onMouseEnter={e => { if (!selectionMode) { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.borderColor = 'var(--border)'; }}}
-              onMouseLeave={e => { if (!selectionMode) { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.borderColor = 'transparent'; }}}
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="3" width="18" height="18" rx="2"/>
-                <polyline points="9 11 12 14 22 4"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        {/* Two-row form: sort + filter + page size + layout picker on their own row. When they do not fit,
-            Sort drops its label if that is enough; otherwise the row breaks evenly, two per line (#766) */}
-        {headerCompact && (
-          <div ref={headerFit.extraRef} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, rowGap: headerFit.secondRowBreak ? 0 : 4, marginBottom: 6 }}>
-            {/* Sort shows only its icon when that is what lets this row fit on one line */}
-            {sortable && <ListSortMenu accountId={selectedAccountId} folder={selectedFolder} iconOnly={headerFit.sortIconOnly} />}
-            <button
-              onClick={() => setUnreadOnly(!unreadOnly)}
-              title={unreadOnly ? t('messageList.showAll') : t('messageList.unreadOnly')}
-              style={{
-                background: unreadOnly ? 'var(--accent-dim)' : 'none',
-                border: `1px solid ${unreadOnly ? 'var(--accent)' : 'var(--border)'}`,
-                borderRadius: 6, padding: '0 8px', height: TOOLBAR_CONTROL_HEIGHT, boxSizing: 'border-box',
-                color: unreadOnly ? 'var(--accent)' : 'var(--text-tertiary)',
-                cursor: 'pointer', fontSize: 11, fontWeight: 500,
-                display: 'flex', alignItems: 'center',
-              }}
-            >
-              {t('messageList.unread')}
-            </button>
-            {/* Two per line rather than one control alone on a third (useHeaderControlsFit) */}
-            {/* The break is a line of its own, so it carries the 4px between the two lines (rowGap is 0 then) */}
-            {headerFit.secondRowBreak && <span data-row-break="" aria-hidden="true" style={{ flexBasis: '100%', height: 4 }} />}
-            <select
-              value={pageSize}
-              onChange={e => setPageSize(parseInt(e.target.value))}
-              title={t('messageList.messagesPerPage')}
-              style={{
-                background: 'var(--bg-tertiary)', border: '1px solid var(--border)',
-                borderRadius: 6, padding: '0 6px', height: TOOLBAR_CONTROL_HEIGHT, boxSizing: 'border-box',
-                color: 'var(--text-tertiary)', cursor: 'pointer',
-                fontSize: 11, outline: 'none',
-              }}
-            >
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-              <option value={200}>200</option>
-            </select>
-            <div style={{ position: 'relative', marginLeft: 'auto' }} ref={layoutPickerRef}>
-              <button
-                onClick={() => {
-                  if (!showLayoutPicker) {
-                    const rect = layoutPickerRef.current.getBoundingClientRect();
-                    setLayoutPickerPos({ top: rect.bottom + 6, right: window.innerWidth - rect.right });
-                  }
-                  setShowLayoutPicker(v => !v);
-                }}
-                title={t('messageList.changeLayout')}
-                style={{
-                  background: showLayoutPicker ? 'var(--accent-dim)' : 'none',
-                  border: `1px solid ${showLayoutPicker ? 'var(--accent)' : 'transparent'}`,
-                  borderRadius: 6, padding: '0 6px', height: TOOLBAR_CONTROL_HEIGHT, boxSizing: 'border-box',
-                  color: showLayoutPicker ? 'var(--accent)' : 'var(--text-tertiary)',
-                  cursor: 'pointer', display: 'flex', alignItems: 'center',
-                  transition: 'color 0.15s, border-color 0.15s, background 0.15s',
-                }}
-                onMouseEnter={e => { if (!showLayoutPicker) { e.currentTarget.style.color = 'var(--accent)'; e.currentTarget.style.borderColor = 'var(--border)'; }}}
-                onMouseLeave={e => { if (!showLayoutPicker) { e.currentTarget.style.color = 'var(--text-tertiary)'; e.currentTarget.style.borderColor = 'transparent'; }}}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="3" y="3" width="18" height="5" rx="1"/>
-                  <rect x="3" y="11" width="8" height="10" rx="1"/>
-                  <rect x="13" y="11" width="8" height="10" rx="1"/>
-                </svg>
-              </button>
-              {showLayoutPicker && layoutPickerPos && (
-                <div style={{
-                  position: 'fixed', top: descale(layoutPickerPos.top, uiScale), right: descale(layoutPickerPos.right, uiScale),
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 10,
-                  boxShadow: 'var(--shadow-popover)',
-                  minWidth: 200,
-                  zIndex: 1000,
-                  padding: '6px 0',
-                }}>
-                  <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-tertiary)', padding: '4px 12px 6px' }}>
-                    {t('messageList.layout', 'Layout')}
-                  </div>
-                  {Object.entries(LAYOUTS).map(([key, def]) => {
-                    const isActive = layout === key;
-                    return (
-                      <div
-                        key={key}
-                        onClick={() => { setLayout(key); setShowLayoutPicker(false); }}
-                        style={{
-                          display: 'flex', alignItems: 'center', gap: 10,
-                          padding: '7px 12px', cursor: 'pointer',
-                          background: isActive ? 'var(--accent-dim)' : 'transparent',
-                          transition: 'background 0.08s',
-                        }}
-                        onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'; }}
-                        onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
-                      >
-                        <span style={{ fontSize: 13, color: isActive ? 'var(--accent)' : 'var(--text-primary)', fontWeight: isActive ? 500 : 400, flex: 1 }}>
-                          {t(def.labelKey, def.label)}
-                        </span>
-                        {isActive && (
-                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5">
-                            <polyline points="20 6 9 17 4 12"/>
-                          </svg>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Search */}
+      {!isMobile && searchSlot && createPortal(
         <div style={{ position: 'relative' }}>
           <div style={{
-            position: 'absolute', left: 10, top: '50%',
+            position: 'absolute', left: 12, top: '50%',
             transform: 'translateY(-50%)', color: 'var(--text-tertiary)',
             pointerEvents: 'none',
           }}>
@@ -3612,12 +3320,18 @@ function MailboxList() {
             ref={searchInputRef}
             type="text"
             placeholder={t('messageList.search')}
+            aria-label={t('messageList.search')}
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onChange={e => {
+              // Results show in the list, so whatever covers it steps aside.
+              if (showContacts) setShowContacts(false);
+              if (listFirst && selectedMessageId) closeOpenMessage();
+              setSearchQuery(e.target.value);
+            }}
             onKeyDown={leaveSearchOnEscape}
             style={{
-              width: '100%', padding: '8px 10px 8px 32px',
-              background: 'var(--bg-tertiary)', border: '1px solid var(--border)',
+              width: '100%', height: 34, padding: '0 34px 0 36px', font: 'inherit',
+              background: 'var(--bg-primary)', border: '1px solid var(--border)',
               borderRadius: 8, color: 'var(--text-primary)', fontSize: 13,
               outline: 'none', boxSizing: 'border-box',
             }}
@@ -3642,11 +3356,11 @@ function MailboxList() {
           {/* Operator hints — shown when focused with an empty query */}
           {searchFocused && !searchQuery && (
             <div style={{
-              position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, zIndex: 100,
+              position: 'absolute', top: 'calc(100% + 6px)', left: 0, right: 0, minWidth: 320, zIndex: 1000,
               background: 'var(--bg-elevated, var(--bg-secondary))',
               border: '1px solid var(--border)',
               borderRadius: 8,
-              boxShadow: '0 6px 20px rgba(0,0,0,0.25)',
+              boxShadow: 'var(--shadow-popover)',
               padding: '10px 12px',
             }}>
               <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-tertiary)', marginBottom: 8 }}>
@@ -3672,7 +3386,7 @@ function MailboxList() {
                     padding: '3px 0', cursor: 'pointer', borderRadius: 4,
                   }}
                 >
-                  <code style={{ fontSize: 12, color: 'var(--accent)', fontFamily: 'monospace' }}>{op}</code>
+                  <code style={{ fontSize: 12, color: 'var(--text-primary)', fontFamily: 'var(--font-mono)' }}>{op}</code>
                   <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>{desc}</span>
                 </div>
               ))}
@@ -3681,7 +3395,131 @@ function MailboxList() {
               </div>
             </div>
           )}
+        </div>,
+        searchSlot,
+      )}
+      {!isMobile && <div style={{ flexShrink: 0, borderBottom: '1px solid var(--border-subtle)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '14px 14px 10px 16px' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2 style={{
+              margin: 0, fontSize: 15, fontWeight: 600, lineHeight: 1.4, color: 'var(--text-primary)',
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            }}>
+              {label}
+            </h2>
+            <div title={sublabel} style={{ fontSize: 12, lineHeight: 1.5, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {sublabel}
+            </div>
+          </div>
+          {!isNarrow && (
+            <button type="button" className="outline-btn" aria-pressed={unreadOnly} onClick={() => setUnreadOnly(!unreadOnly)}
+              title={unreadOnly ? t('messageList.showAll') : t('messageList.unreadOnly')}>
+              Filter unread
+            </button>
+          )}
+          <button type="button" className="icon-btn icon-btn-outlined" onClick={handleSync} disabled={syncing}
+            title={selectedAccountId ? t('messageList.syncAccount') : t('messageList.syncAll')}
+            aria-label={selectedAccountId ? t('messageList.syncAccount') : t('messageList.syncAll')}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
+              style={{ animation: syncing ? 'spin 0.8s linear infinite' : 'none' }}>
+              <path d="M3 12a9 9 0 019-9 9.75 9.75 0 016.74 2.74L21 8"/><path d="M21 3v5h-5"/>
+              <path d="M21 12a9 9 0 01-9 9 9.75 9.75 0 01-6.74-2.74L3 16"/><path d="M8 16H3v5"/>
+            </svg>
+          </button>
         </div>
+        {/* The bulk bar takes this row's place while messages are selected. */}
+        {!selectionMode && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, height: 40, padding: '0 14px 0 16px', boxSizing: 'border-box' }}>
+            <input
+              type="checkbox"
+              className="row-check"
+              checked={false}
+              disabled={displayMessages.length === 0}
+              onChange={() => selectAll(displayMessages)}
+              title={selectAllLabel}
+              aria-label={selectAllLabel}
+            />
+            {!searchQuery && (filteredCount || (isSnoozedView && isUnified) || headerCountKnown) && (
+              <span
+                title={isSnoozedView && isUnified ? 'Snoozed messages in every account' : filteredCount ? 'Messages matching this filter' : headerCountStale ? 'Last known count; checking the mail server' : 'Messages on the mail server'}
+                style={{ fontSize: 12, color: 'var(--text-tertiary)', marginLeft: 8, fontVariantNumeric: 'tabular-nums' }}
+              >
+                {(n => `${headerCountStale && !filteredCount ? '~' : ''}${n.toLocaleString('en-US')} ${n === 1 ? 'message' : 'messages'}`)(
+                  filteredCount || (isSnoozedView && isUnified) ? messagesTotal || 0 : headerServerTotal,
+                )}
+              </span>
+            )}
+            {searchQuery.trim() && displayMessages.length > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', minWidth: 0, height: 34, marginLeft: 8, color: 'var(--text-tertiary)', fontSize: 12 }}>
+                {searchStatus}
+              </div>
+            )}
+            <div style={{ flex: 1 }} />
+            {sortable && <ListSortMenu accountId={selectedAccountId} folder={selectedFolder} iconOnly />}
+            <div style={{ position: 'relative' }} ref={layoutPickerRef}>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-expanded={showLayoutPicker}
+                onClick={() => {
+                  if (!showLayoutPicker) {
+                    const rect = layoutPickerRef.current.getBoundingClientRect();
+                    setLayoutPickerPos({ top: rect.bottom + 6, right: window.innerWidth - rect.right });
+                  }
+                  setShowLayoutPicker(v => !v);
+                }}
+                title={t('messageList.changeLayout')}
+                aria-label={t('messageList.changeLayout')}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75">
+                  <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M10 3v18"/>
+                </svg>
+              </button>
+            {showLayoutPicker && layoutPickerPos && (
+              <div style={{
+                position: 'fixed', top: descale(layoutPickerPos.top, uiScale), right: descale(layoutPickerPos.right, uiScale),
+                background: 'var(--bg-elevated)',
+                border: '1px solid var(--border)',
+                borderRadius: 10,
+                boxShadow: 'var(--shadow-popover)',
+                minWidth: 200,
+                zIndex: 1000,
+                padding: '6px 0',
+              }}>
+                <div style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-tertiary)', padding: '4px 12px 6px' }}>
+                  {t('messageList.layout', 'Layout')}
+                </div>
+                {Object.entries(LAYOUTS).map(([key, def]) => {
+                  const isActive = layout === key;
+                  return (
+                    <div
+                      key={key}
+                      onClick={() => { setLayout(key); setShowLayoutPicker(false); }}
+                      style={{
+                        display: 'flex', alignItems: 'center', gap: 10,
+                        padding: '7px 12px', cursor: 'pointer',
+                        background: isActive ? 'var(--accent-dim)' : 'transparent',
+                        transition: 'background 0.08s',
+                      }}
+                      onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-hover)'; }}
+                      onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
+                    >
+                      <span style={{ fontSize: 13, color: isActive ? 'var(--accent)' : 'var(--text-primary)', fontWeight: isActive ? 500 : 400, flex: 1 }}>
+                        {t(def.labelKey, def.label)}
+                      </span>
+                      {isActive && (
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.5">
+                          <polyline points="20 6 9 17 4 12"/>
+                        </svg>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            </div>
+          </div>
+        )}
       </div>}
 
       {/* Mobile search bar (rendered outside the scrollable list so it stays pinned) */}
@@ -3731,23 +3569,14 @@ function MailboxList() {
         </div>
       )}
 
-      {searchQuery.trim() && displayMessages.length > 0 && (
+      {isMobile && searchQuery.trim() && displayMessages.length > 0 && (
         <div style={{
           display: 'flex', alignItems: 'center', flexShrink: 0,
           height: 34, boxSizing: 'border-box', padding: '0 14px',
           color: 'var(--text-tertiary)', fontSize: 12,
           borderBottom: '1px solid var(--border-subtle)',
         }}>
-          {isSearching && (
-            <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <div aria-hidden="true" style={{
-                width: 14, height: 14, flexShrink: 0,
-                border: '2px solid var(--border)', borderTopColor: 'var(--accent)',
-                borderRadius: '50%', animation: 'spin 0.8s linear infinite',
-              }} />
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t('messageList.searching')}</span>
-            </div>
-          )}
+          {searchStatus}
         </div>
       )}
 
@@ -3926,6 +3755,7 @@ function MailboxList() {
           aria-busy={staleSearchRows || undefined}
           style={{
             height: '100%', overflowY: 'auto', overflowX: 'hidden', outline: 'none', overscrollBehavior: 'contain',
+            borderRadius: isMobile ? 0 : '0 0 9px 9px',
             // Rows from the search being replaced stay, dimmed, so they don't read as its matches (#742).
             opacity: staleSearchRows ? 0.5 : 1, transition: 'opacity 0.15s',
           }}
@@ -4045,7 +3875,7 @@ function MailboxList() {
             {Array.from({ length: 7 }).map((_, i) => (
               <div key={i} style={{
                 display: 'flex', alignItems: 'center', gap: 12,
-                padding: '12px 14px', borderBottom: '1px solid var(--border-subtle)',
+                padding: '14px 16px',
                 opacity: 1 - i * 0.1,
               }}>
                 <div className="skeleton-line" style={{ width: 36, height: 36, borderRadius: '50%', flexShrink: 0 }} />
@@ -4107,10 +3937,9 @@ function MailboxList() {
           <div style={{
             position: 'sticky', top: 0, zIndex: 10,
             display: 'flex', alignItems: 'center', gap: 6,
-            padding: '7px 10px',
-            background: 'var(--bg-elevated)',
-            borderBottom: '1px solid var(--border)',
-            boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
+            height: isMobile ? undefined : 41, padding: isMobile ? '7px 10px' : '0 14px 0 16px', boxSizing: 'border-box',
+            background: 'var(--bg-secondary)',
+            borderBottom: '1px solid var(--border-subtle)',
           }}>
             {/* Select-all checkbox */}
             <input
@@ -4121,7 +3950,7 @@ function MailboxList() {
               onChange={e => e.target.checked ? selectAll(displayMessages) : clearSelection()}
               title={selectAllLabel}
               aria-label={selectAllLabel}
-              style={{ cursor: 'pointer', accentColor: 'var(--accent)', flexShrink: 0 }}
+              className="row-check"
             />
             <span style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1, userSelect: 'none' }}>
               {t('messageList.selectedCount', { count: selectedCount })}
@@ -4465,13 +4294,14 @@ function MailboxList() {
         )}
 
         {listThreaded ? (
-          displayMessages.map(message => {
+          displayMessages.map((message, index) => {
             const tid = listRowKey(message, true);
             const swipeLeftAction = swipeActions?.left || 'archive';
             const swipeRightAction = swipeActions?.right || 'markRead';
             return (
+              <Fragment key={tid}>
+              {dayHeading(message, displayMessages[index - 1])}
               <ThreadRow
-                key={tid}
                 message={message}
                 isExpanded={expandedThreadId === tid}
                 threadMsgs={threadMessages[tid] || null}
@@ -4480,7 +4310,7 @@ function MailboxList() {
                 selectedMid={selectedMid}
                 selectedAcct={selectedAcct}
                 lastViewedMessageId={lastViewedMessageId}
-                showAccount={false} /* No per-account dot on unified rows: it added noise beside the unread indicator; the account is visible in the message pane header. */
+                showAccount={isUnified && accounts.length > 1}
                 isNarrow={isNarrow}
                 onThreadClick={() => handleThreadClick(message)}
                 onThreadToggle={() => handleThreadToggle(message)}
@@ -4517,21 +4347,23 @@ function MailboxList() {
                 onLongPress={touchRows ? (id) => { setSelectionModeActive(true); toggleSelect(id); } : undefined}
                 onExplainSpam={(msg) => setSpamExplainMessageId(msg.id)}
               />
+              </Fragment>
             );
           })
         ) : (
-          displayMessages.map(message => {
+          displayMessages.map((message, index) => {
             const swipeLeftAction = swipeActions?.left || 'archive';
             const swipeRightAction = swipeActions?.right || 'markRead';
             return (
+              <Fragment key={listRowKey(message, false)}>
+              {dayHeading(message, displayMessages[index - 1])}
               <MessageRow
-                key={listRowKey(message, false)}
                 message={message}
                 selected={isSelectedRow(message, selectedMessageId, selectedMid, selectedAcct)}
                 lastViewed={lastViewedMessageId === message.id && selectedMessageId !== message.id}
                 isChecked={selectedIds.has(message.id)}
                 selectionMode={selectionMode}
-                showAccount={false} /* No per-account dot on unified rows: it added noise beside the unread indicator; the account is visible in the message pane header. */
+                showAccount={isUnified && accounts.length > 1}
                 isNarrow={isNarrow}
                 onSelect={handleSelect}
                 onOpenWindow={!isMobile ? handleOpenInWindow : undefined}
@@ -4563,6 +4395,7 @@ function MailboxList() {
                 onLongPress={touchRows ? (id) => { setSelectionModeActive(true); toggleSelect(id); } : undefined}
                 onExplainSpam={(msg) => setSpamExplainMessageId(msg.id)}
               />
+              </Fragment>
             );
           })
         )}
@@ -4815,6 +4648,28 @@ function scopeListParams(params, accountId, folder) {
 }
 
 // A row's time: when it arrived, or for snoozed mail when it comes back (#269).
+// null for today, whose messages need no heading.
+function dayGroup(date, now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const then = new Date(date);
+  if (Number.isNaN(then.getTime()) || then >= today) return null;
+  const days = (today - then) / 86_400_000;
+  return days <= 7 ? 'Past 7 days' : days <= 30 ? 'Past 30 days' : 'Older';
+}
+
+// In the combined inbox, which mailbox a message came to.
+function RowAccount({ message }) {
+  return (
+    <span title={message.account_name} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, maxWidth: '38%', fontSize: 11, color: 'var(--text-tertiary)' }}>
+      <AccountMark accountId={message.account_id} color={message.account_color || 'var(--accent)'} size={6} />
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{message.account_name}</span>
+    </span>
+  );
+}
+
+const unreadDot = <span className="unread-mark" aria-hidden="true" style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0 }} />;
+const rowDateStyle = { fontSize: 11, fontWeight: 500, letterSpacing: '0.02em', textTransform: 'uppercase', color: 'var(--text-tertiary)', fontVariantNumeric: 'tabular-nums' };
+
 function RowTime({ message }) {
   const { t } = useTranslation();
   if (!message.snooze_until) return formatDate(message.date);
@@ -5001,10 +4856,30 @@ function EmptyState({ folderSyncing, searchQuery, searching, searchError, unread
   );
 }
 
+// The open message: a blue bar at the row's left edge.
+function SelectedBar() {
+  return <div style={{ position: 'absolute', left: 0, top: 8, bottom: 8, width: 3, borderRadius: 2, background: 'var(--accent)' }} />;
+}
+
+function RowAvatar({ message }) {
+  return (
+    <div
+      style={{
+        width: 32, height: 32, borderRadius: '50%', flexShrink: 0, position: 'relative', overflow: 'hidden',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        fontSize: 12.5, fontWeight: 600, userSelect: 'none',
+        ...senderAvatarStyle(message.from_email || message.from_name),
+      }}
+    >
+      {(message.from_name || message.from_email || '?')[0].toUpperCase()}
+      <SenderAvatarImage email={message.from_email} hasContactPhoto={message.has_contact_photo} />
+    </div>
+  );
+}
+
 function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedMessageId, selectedMid, selectedAcct, lastViewedMessageId, showAccount, isNarrow, onThreadClick, onThreadToggle, showMobileAvatars, showMessagePreviews, onSelect, onOpenWindow, onMarkRead, onStar, onStarMessage, onDelete, hoverQuickActions, hoverActionSet, onArchive, onSnooze, onContextMenu, onMove, onDragStart, isMobile, touchRows, swipeLeftAction, swipeRightAction, onSwipeLeft, onSwipeRight, isChecked, selectionMode, onToggleSelect, onRangeSelect, onModifierSelect, onAvatarClick, onLongPress, onExplainSpam }) {
   const { t } = useTranslation();
   const [hovered, setHovered] = useState(false);
-  const [avatarHovered, setAvatarHovered] = useState(false);
   const messageCount = message.message_count || 1;
   const unreadCount  = parseInt(message.unread_count) || 0;
 
@@ -5013,16 +4888,10 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
     onTap: isMobile && !selectionMode ? onThreadClick : undefined,
   });
 
-  const hasAvatar = !isNarrow && !isMobile;
-  // Avatars render on desktop always, and on mobile when the user opts in (#213). Selection/
-  // checkbox behaviour stays tied to hasAvatar (desktop only) — showAvatar only controls display,
-  // so the mobile row keeps its own unread-dot/checkbox layout and the avatar is non-interactive.
-  const showAvatar = hasAvatar || (isMobile && showMobileAvatars && !selectionMode);
-  // Like MessageRow: on desktop the avatar turns into a checkbox on hover and a click on it
-  // enters selection mode, so a thread can start a multi-select the same way a message can (#916).
-  const hasInteractiveAvatar = hasAvatar && !!onAvatarClick;
-  const avatarAsCheckbox = hasAvatar && (selectionMode || (hasInteractiveAvatar && avatarHovered));
-  const handleAvatarAreaClick = (e) => {
+  // Avatars render on desktop always, and on mobile when the user opts in (#213).
+  const showAvatar = (!isNarrow && !isMobile) || (isMobile && showMobileAvatars && !selectionMode);
+  // On desktop a checkbox stands before every row and starts a selection.
+  const handleCheck = (e) => {
     e.stopPropagation();
     if (selectionMode) {
       if (e.shiftKey && onRangeSelect) onRangeSelect(message.id);
@@ -5045,14 +4914,14 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
   const bgDefault = touchRows ? 'var(--bg-primary)' : 'transparent';
   const rowBg = isChecked
     ? 'var(--accent-dim)'
-    : (isExpanded ? 'var(--bg-secondary)' : (hovered ? 'var(--bg-tertiary)' : (isLastViewed ? 'var(--accent-glow)' : bgDefault)));
+    : (hovered || isLastViewed ? 'var(--bg-tertiary)' : bgDefault);
   const leftActionView = getSwipeActionView(swipeRightAction, message, t, unreadCount);
   const rightActionView = getSwipeActionView(swipeLeftAction, message, t, unreadCount);
 
   return (
-    <div data-msgid={message.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+    <div data-msgid={message.id} style={isMobile ? { borderBottom: '1px solid var(--border-subtle)' } : { margin: '2px 8px' }}>
       {/* Swipe container wraps only the header row */}
-      <div style={{ position: 'relative', overflow: 'hidden' }}>
+      <div style={{ position: 'relative', overflow: 'hidden', borderRadius: isMobile ? 0 : 8 }}>
 
       {touchRows && <SwipeBackground side="left" actionView={leftActionView} innerRef={swipeBgLeftRef} />}
       {touchRows && <SwipeBackground side="right" actionView={rightActionView} innerRef={swipeBgRightRef} />}
@@ -5088,101 +4957,33 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
         onContextMenu={!isMobile ? (e => { if (touchRows && isTouchContextMenu(e)) { e.preventDefault(); return; } onContextMenu(e, message); }) : undefined}
         style={{
           display: 'flex', alignItems: 'flex-start', gap: 10,
-          padding: '11px 14px', cursor: 'pointer',
+          padding: isMobile ? '11px 14px' : 'var(--layout-row-py, 10px) 8px', cursor: 'pointer',
           background: rowBg, transition: 'background 0.1s',
           position: 'relative',
           willChange: touchRows ? 'transform' : undefined,
         }}
       >
-        {/* Left indicator: checkbox in selection mode (narrow/mobile), unread dot otherwise */}
-        {!hasAvatar ? (
-          selectionMode ? (
-            <div style={{
-              position: 'absolute', left: 4, top: '50%', transform: 'translateY(-50%)',
-              display: 'flex', alignItems: 'center',
-            }}>
-              <input
-                type="checkbox"
-                checked={isChecked}
-                onChange={() => {}}
-                onClick={e => { e.stopPropagation(); onToggleSelect(message.id); }}
-                style={{ cursor: 'pointer', width: 14, height: 14, accentColor: 'var(--accent)' }}
-              />
-            </div>
-          ) : (
-            unreadCount > 0 && (
-              <div className="unread-dot" style={{
-                position: 'absolute', left: 3, top: '50%', transform: 'translateY(-50%)',
-                width: 7, height: 7, borderRadius: '50%', background: 'var(--accent)',
-              }} />
-            )
-          )
-        ) : (
-          !selectionMode && unreadCount > 0 && (
-            <div className="unread-dot" style={{
-              position: 'absolute', left: 3, top: '50%', transform: 'translateY(-50%)',
-              width: 7, height: 7, borderRadius: '50%', background: 'var(--accent)',
-            }} />
-          )
+        {selectedHere && !selectionMode && !isMobile && <SelectedBar />}
+        {(!isMobile || selectionMode) && (
+          <input type="checkbox" className="row-check" checked={isChecked} onChange={() => {}} onClick={handleCheck}
+            aria-label={t('messageList.selectMessages')} style={{ marginTop: 7 }} />
         )}
-
-        {/* Avatar — morphs into a checkbox when in selection mode (desktop); display-only on mobile */}
-        {showAvatar && (
-          <div
-            onClick={hasInteractiveAvatar || selectionMode ? handleAvatarAreaClick : undefined}
-            onMouseEnter={hasInteractiveAvatar ? () => setAvatarHovered(true) : undefined}
-            onMouseLeave={hasInteractiveAvatar ? () => setAvatarHovered(false) : undefined}
-            data-testid="thread-row-avatar"
-            style={{
-              width: 30, height: 30, borderRadius: '50%', flexShrink: 0,
-              position: 'relative', overflow: 'hidden',
-              background: avatarAsCheckbox
-                ? (isChecked ? 'var(--accent)' : 'var(--bg-tertiary)')
-                : senderColor(message.from_email || message.from_name),
-              border: avatarAsCheckbox && !isChecked ? '2px solid var(--border)' : 'none',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 13, fontWeight: 600,
-              color: avatarAsCheckbox ? (isChecked ? 'white' : 'var(--text-tertiary)') : 'white',
-              marginTop: 1,
-              cursor: selectionMode || hasInteractiveAvatar ? 'pointer' : 'default',
-              transition: 'background 0.12s, border 0.12s',
-              userSelect: 'none',
-              boxSizing: 'border-box',
-            }}
-          >
-            {avatarAsCheckbox ? (
-              isChecked ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" strokeWidth="3" style={{ stroke: 'var(--accent-text)' }}>
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2.5">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              )
-            ) : (
-              <>
-                {(message.from_name || message.from_email || '?')[0].toUpperCase()}
-                <SenderAvatarImage
-                  email={message.from_email}
-                  hasContactPhoto={message.has_contact_photo}
-                />
-              </>
-            )}
-          </div>
+        {isMobile && !selectionMode && unreadCount > 0 && (
+          <div style={{
+            position: 'absolute', left: 3, top: '50%', transform: 'translateY(-50%)',
+            width: 7, height: 7, borderRadius: '50%', background: 'var(--accent)',
+          }} />
         )}
+        {showAvatar && <RowAvatar message={message} />}
 
-        <div style={{ paddingLeft: (!hasAvatar && selectionMode) ? 22 : 0, flex: 1, minWidth: 0 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           {/* Row 1: sender + badge + date */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 3 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 }}>
-              {showAccount && (
-                <AccountMark accountId={message.account_id} color={message.account_color || '#6366f1'} size={6} />
-              )}
+              {!isMobile && unreadCount > 0 && unreadDot}
               <span style={{
-                fontSize: 13, fontWeight: unreadCount > 0 ? 600 : 400,
-                color: unreadCount > 0 ? 'var(--text-primary)' : 'var(--text-secondary)',
-                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1,
+                fontSize: 13, fontWeight: unreadCount > 0 ? 600 : 500, color: 'var(--text-primary)',
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: isMobile ? 1 : '0 1 auto',
               }}>
                 {message.from_name || message.from_email || t('common.unknown', 'Unknown')}
               </span>
@@ -5194,9 +4995,9 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
                   onClick={(e) => { e.stopPropagation(); onThreadToggle(); }}
                   style={{
                   display: 'inline-flex', alignItems: 'center', gap: isMobile ? 4 : 3,
-                  fontSize: isMobile ? 12 : 10, fontWeight: 600, color: 'var(--accent)',
-                  background: 'var(--bg-tertiary)', border: '1px solid var(--accent)',
-                  borderRadius: 10, padding: isMobile ? '3px 9px' : '1px 6px', flexShrink: 0, cursor: 'pointer',
+                  fontSize: isMobile ? 12 : 10, fontWeight: 600, color: 'var(--text-secondary)', fontFamily: 'inherit',
+                  background: 'var(--bg-secondary)', border: '1px solid var(--border)',
+                  borderRadius: 5, padding: isMobile ? '3px 9px' : '1px 6px', flexShrink: 0, cursor: 'pointer',
                 }}
                 >
                   <svg width={isMobile ? 11 : 8} height={isMobile ? 11 : 8} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -5228,7 +5029,7 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
                   </svg>
                 </button>
               )}
-              <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}><RowTime message={message} /></span>
+              <span style={rowDateStyle}><RowTime message={message} /></span>
               {isMobile && !selectionMode && onContextMenu && (
                 <RowMenuButton label={t('message.more')} onOpen={e => onContextMenu(e, message)} />
               )}
@@ -5236,12 +5037,11 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
           </div>
           {/* Row 2: subject */}
           <div style={{
-            display: 'flex', alignItems: 'center', gap: 4,
-            fontSize: 12, fontWeight: unreadCount > 0 ? 500 : 400,
-            color: unreadCount > 0 ? 'var(--text-primary)' : 'var(--text-secondary)',
-            marginBottom: 2,
+            display: 'flex', alignItems: 'flex-start', gap: 4,
+            fontSize: 13, lineHeight: 1.5, fontWeight: unreadCount > 0 ? 500 : 400,
+            color: 'var(--text-primary)', marginBottom: 2,
           }}>
-            <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span className="two-lines" style={{ flex: 1, minWidth: 0 }}>
               {message.subject || t('common.noSubject')}
             </span>
             <PluginSlot name="message-row-meta" ctx={{ message }} />
@@ -5250,12 +5050,15 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
             <RowTagPills message={message} />
           </div>
           {/* Row 3: snippet */}
-          {showMessagePreviews && (
-            <div style={{
-              fontSize: 12, color: 'var(--text-tertiary)',
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            }}>
-              {message.snippet || ''}
+          {(showMessagePreviews || showAccount) && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span style={{
+                fontSize: 12, lineHeight: 1.6, color: 'var(--text-tertiary)', flex: 1, minWidth: 0,
+                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+              }}>
+                {(showMessagePreviews && message.snippet) || '\u00a0'}
+              </span>
+              {showAccount && <RowAccount message={message} />}
             </div>
           )}
         </div>
@@ -5280,7 +5083,7 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
 
       {/* Expanded sub-rows */}
       {isExpanded && (
-        <div style={{ background: 'var(--bg-secondary)', borderTop: '1px solid var(--border-subtle)' }}>
+        <div style={isMobile ? { background: 'var(--bg-secondary)', borderTop: '1px solid var(--border-subtle)' } : { margin: '4px 0 6px 36px', border: '1px solid var(--border-subtle)', borderRadius: 8, overflow: 'hidden' }}>
           {isLoadingThread ? (
             <div style={{ padding: '14px 16px', display: 'flex', justifyContent: 'center' }}>
               <div style={{
@@ -5297,7 +5100,7 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
               onContextMenu={!isMobile ? (e => { e.preventDefault(); onContextMenu(e, msg); }) : undefined}
               style={{
                 display: 'flex', alignItems: 'flex-start', gap: 8,
-                padding: '9px 14px 9px 44px',
+                padding: isMobile ? '9px 14px 9px 44px' : '8px 12px 8px 26px',
                 cursor: 'pointer', position: 'relative',
                 background: selectedMessageId === msg.id || lastViewedMessageId === msg.id ? 'var(--accent-glow)' : 'transparent',
                 borderTop: idx > 0 ? '1px solid var(--border-subtle)' : 'none',
@@ -5308,7 +5111,7 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
             >
               {!msg.is_read && (
                 <div style={{
-                  position: 'absolute', left: 28, top: '50%', transform: 'translateY(-50%)',
+                  position: 'absolute', left: isMobile ? 28 : 11, top: '50%', transform: 'translateY(-50%)',
                   width: 6, height: 6, borderRadius: '50%', background: 'var(--accent)',
                 }} />
               )}
@@ -5358,7 +5161,6 @@ function ThreadRow({ message, isExpanded, threadMsgs, isLoadingThread, selectedM
 function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, showAccount, isNarrow, onSelect, onOpenWindow, onToggleSelect, onRangeSelect, onModifierSelect, onAvatarClick, showMobileAvatars, showMessagePreviews, onMarkRead, onStar, onDelete, hoverQuickActions, hoverActionSet, onArchive, onSnooze, onContextMenu, onMove, onDragStart, isMobile, touchRows, swipeLeftAction, swipeRightAction, onSwipeLeft, onSwipeRight, onLongPress, onExplainSpam }) {
   const { t } = useTranslation();
   const [hovered, setHovered] = useState(false);
-  const [avatarHovered, setAvatarHovered] = useState(false);
   const { contentRef, swipeBgLeftRef, swipeBgRightRef, tappedRef } = useSwipeRow({
     isMobile: touchRows, message, onSwipeLeft, onSwipeRight, onLongPress,
     onTap: isMobile && !selectionMode ? () => onSelect(message) : undefined,
@@ -5367,20 +5169,12 @@ function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, s
   // On mobile the row content must be opaque — swipe action panels sit behind it
   // and would show through a transparent background.
   const bgDefault = touchRows ? 'var(--bg-primary)' : 'transparent';
-  const selectedColor = message.account_color || 'var(--accent)';
   const bg = (selected && !selectionMode)
-    ? 'var(--accent-glow)'
-    : (isChecked ? 'var(--accent-dim)' : (hovered ? 'var(--bg-tertiary)' : (lastViewed && !isMobile ? 'var(--accent-glow)' : bgDefault)));
+    ? 'var(--bg-tertiary)'
+    : (isChecked ? 'var(--accent-dim)' : (hovered || (lastViewed && !isMobile) ? 'var(--bg-tertiary)' : bgDefault));
 
-  // Avatar is interactive (wide layouts, desktop only) — it handles selection entry
-  const hasInteractiveAvatar = !isNarrow && !isMobile && !!onAvatarClick;
-  // Display the avatar on desktop, and on mobile when opted in (#213). Interactivity
-  // (click-to-select, hover-to-checkbox) stays tied to hasInteractiveAvatar — desktop only —
-  // so on mobile the avatar is a plain, non-interactive sender avatar and the row keeps its
-  // own unread-dot / checkbox layout.
+  // Display the avatar on desktop, and on mobile when opted in (#213).
   const showAvatar = (!isNarrow && !isMobile) || (isMobile && showMobileAvatars && !selectionMode);
-  // Show avatar as checkbox when: in selection mode, or hovering over the avatar
-  const avatarAsCheckbox = hasInteractiveAvatar && (selectionMode || avatarHovered);
 
   const leftActionView = getSwipeActionView(swipeRightAction, message, t);
   const rightActionView = getSwipeActionView(swipeLeftAction, message, t);
@@ -5404,7 +5198,7 @@ function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, s
     }
   };
 
-  const handleAvatarAreaClick = (e) => {
+  const handleCheck = (e) => {
     e.stopPropagation();
     if (selectionMode) {
       if (e.shiftKey && onRangeSelect) {
@@ -5425,7 +5219,7 @@ function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, s
       style={{
         position: 'relative',
         overflow: 'hidden',
-        borderBottom: '1px solid var(--border-subtle)',
+        ...(isMobile ? { borderBottom: '1px solid var(--border-subtle)' } : { margin: '2px 8px', borderRadius: 8 }),
       }}
     >
       {touchRows && <SwipeBackground side="left" actionView={leftActionView} innerRef={swipeBgLeftRef} />}
@@ -5441,113 +5235,33 @@ function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, s
         onDoubleClick={onOpenWindow ? (() => onOpenWindow(message)) : undefined}
         onContextMenu={!isMobile ? (e => { if (touchRows && isTouchContextMenu(e)) { e.preventDefault(); return; } onContextMenu(e, message); }) : undefined}
         style={{
-          padding: 'var(--layout-row-py, 11px) var(--layout-row-px, 14px)',
+          padding: isMobile ? 'var(--layout-row-py, 11px) var(--layout-row-px, 14px)' : 'var(--layout-row-py, 10px) 8px',
           cursor: 'pointer', background: bg, transition: 'background 0.1s',
           position: 'relative',
           willChange: touchRows ? 'transform' : undefined,
-          boxShadow: (selected && !selectionMode && !isMobile)
-            ? `inset 0 0 0 1px ${selectedColor}22`
-            : undefined,
         }}
       >
-      {/* Selected row left accent rail */}
-      {selected && !selectionMode && (
-        <div style={{
-          position: 'absolute', left: 0, top: 0, bottom: 0, width: 3,
-          background: message.account_color || 'var(--accent)',
-          borderRadius: '0 2px 2px 0',
-        }} />
-      )}
-      {/* Left indicator: for narrow/mobile layouts show checkbox or unread dot.
-          Wide layouts use the avatar area instead (see below). */}
-      {(!hasInteractiveAvatar) && (
-        selectionMode ? (
-          <div style={{
-            position: 'absolute', left: 4, top: '50%', transform: 'translateY(-50%)',
-            display: 'flex', alignItems: 'center',
-          }}>
-            <input
-              type="checkbox"
-              checked={isChecked}
-              onChange={() => {}}
-              onClick={e => { e.stopPropagation(); onToggleSelect(message.id); }}
-              style={{ cursor: 'pointer', width: 14, height: 14, accentColor: 'var(--accent)' }}
-            />
-          </div>
-        ) : (
-          !message.is_read && (
-            <div className="unread-dot" style={{
-              position: 'absolute', left: 3, top: '50%', transform: 'translateY(-50%)',
-              width: 7, height: 7, borderRadius: '50%',
-              background: 'var(--accent)',
-            }} />
-          )
-        )
-      )}
-      {/* Unread dot for wide layouts — always shown (avatar is separate, doesn't conflict) */}
-      {hasInteractiveAvatar && !selectionMode && !message.is_read && (
+      {selected && !selectionMode && !isMobile && <SelectedBar />}
+      {isMobile && !selectionMode && !message.is_read && (
         <div style={{
           position: 'absolute', left: 3, top: '50%', transform: 'translateY(-50%)',
-          width: 7, height: 7, borderRadius: '50%',
-          background: 'var(--accent)',
+          width: 7, height: 7, borderRadius: '50%', background: 'var(--accent)',
         }} />
       )}
 
-      <div style={{ paddingLeft: (!hasInteractiveAvatar && selectionMode) ? 22 : 0, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-        {/* Sender avatar — desktop always, or opted-in on mobile (#213). Interactive (click-to-select,
-            hover-to-checkbox) on desktop only; a plain display avatar on mobile. */}
-        {showAvatar && (
-          <div
-            onClick={hasInteractiveAvatar ? handleAvatarAreaClick : undefined}
-            onMouseEnter={hasInteractiveAvatar ? () => setAvatarHovered(true) : undefined}
-            onMouseLeave={hasInteractiveAvatar ? () => setAvatarHovered(false) : undefined}
-            style={{
-              width: 30, height: 30, borderRadius: '50%', flexShrink: 0,
-              position: 'relative', overflow: 'hidden',
-              background: avatarAsCheckbox
-                ? (isChecked ? 'var(--accent)' : 'var(--bg-tertiary)')
-                : senderColor(message.from_email || message.from_name),
-              border: avatarAsCheckbox && !isChecked ? '2px solid var(--border)' : 'none',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 13, fontWeight: 600, color: avatarAsCheckbox ? (isChecked ? 'white' : 'var(--text-tertiary)') : 'white',
-              marginTop: 1,
-              cursor: hasInteractiveAvatar ? 'pointer' : 'default',
-              transition: 'background 0.12s, border 0.12s',
-              userSelect: 'none',
-              boxSizing: 'border-box',
-            }}
-          >
-            {avatarAsCheckbox ? (
-              isChecked ? (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" strokeWidth="3" style={{ stroke: 'var(--accent-text)' }}>
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              ) : (
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2.5">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              )
-            ) : (
-              <>
-                {(message.from_name || message.from_email || '?')[0].toUpperCase()}
-                <SenderAvatarImage
-                  email={message.from_email}
-                  hasContactPhoto={message.has_contact_photo}
-                />
-              </>
-            )}
-          </div>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+        {(!isMobile || selectionMode) && (
+          <input type="checkbox" className="row-check" checked={isChecked} onChange={() => {}} onClick={handleCheck}
+            aria-label={t('messageList.selectMessages')} style={{ marginTop: 7 }} />
         )}
+        {showAvatar && <RowAvatar message={message} />}
         <div style={{ flex: 1, minWidth: 0 }}>
         {/* Row 1: From + date */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 3 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
-            {showAccount && (
-              <AccountMark accountId={message.account_id} color={message.account_color || '#6366f1'} size={6} />
-            )}
+            {!isMobile && !message.is_read && unreadDot}
             <span style={{
-              fontSize: 13, fontWeight: message.is_read ? 400 : 600,
-              color: message.is_read ? 'var(--text-secondary)' : 'var(--text-primary)',
+              fontSize: 13, fontWeight: message.is_read ? 500 : 600, color: 'var(--text-primary)',
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
               flex: 1, minWidth: 0,
             }}>
@@ -5570,7 +5284,7 @@ function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, s
                 </svg>
               </button>
             )}
-            <span style={{ fontSize: 11, color: 'var(--text-tertiary)' }}>
+            <span style={rowDateStyle}>
               <RowTime message={message} />
             </span>
             {isMobile && !selectionMode && onContextMenu && (
@@ -5581,12 +5295,11 @@ function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, s
 
         {/* Row 2: Subject */}
         <div style={{
-          display: 'flex', alignItems: 'center', gap: 4,
-          fontSize: 13, fontWeight: message.is_read ? 400 : 500,
-          color: message.is_read ? 'var(--text-secondary)' : 'var(--text-primary)',
-          marginBottom: 3,
+          display: 'flex', alignItems: 'flex-start', gap: 4,
+          fontSize: 13, lineHeight: 1.5, fontWeight: message.is_read ? 400 : 500,
+          color: 'var(--text-primary)', marginBottom: 2,
         }}>
-          <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          <span className="two-lines" style={{ flex: 1, minWidth: 0 }}>
             {message.subject || t('message.noSubject')}
           </span>
           <PluginSlot name="message-row-meta" ctx={{ message }} />
@@ -5596,15 +5309,16 @@ function MessageRow({ message, selected, lastViewed, isChecked, selectionMode, s
         </div>
 
         {/* Row 3: Snippet */}
-        {showMessagePreviews && (
-          <div style={{ display: 'flex', alignItems: 'center' }}>
+        {(showMessagePreviews || showAccount) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <span style={{
-              fontSize: 12, color: 'var(--text-tertiary)',
+              fontSize: 12, lineHeight: 1.6, color: 'var(--text-tertiary)',
               overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-              flex: 1,
+              flex: 1, minWidth: 0,
             }}>
-              {message.snippet || '\u00a0'}
+              {(showMessagePreviews && message.snippet) || '\u00a0'}
             </span>
+            {showAccount && <RowAccount message={message} />}
           </div>
         )}
         </div>

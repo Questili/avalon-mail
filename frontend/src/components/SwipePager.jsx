@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { senderColor } from '../themes.js';
+import { senderAvatarStyle } from '../themes.js';
 
 // Swiping between messages on a phone (#229), as native horizontal scrolling: the reading
 // content sits on the middle page of a pager, between a peek at the previous message in the list
@@ -45,9 +45,9 @@ function Peek({ row, side }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px' }}>
           <div style={{
             width: 40, height: 40, borderRadius: '50%', flexShrink: 0,
-            background: senderColor(row.from_email || row.from_name),
+            ...senderAvatarStyle(row.from_email || row.from_name),
             display: 'flex', alignItems: 'center', justifyContent: 'center',
-            fontSize: 16, fontWeight: 700, color: 'white',
+            fontSize: 15, fontWeight: 600,
           }}>
             {name[0].toUpperCase()}
           </div>

@@ -1,0 +1,9 @@
+# Runs MailFlow's docker-compose.ghcr.yml (saved as docker-compose.yml) with Avalon Flow's images,
+# which update.sh loads from this repository's releases.
+services:
+  frontend:
+    image: avalon-mail-frontend:${AVALON_VERSION:?Set AVALON_VERSION in .env}
+    pull_policy: never
+  backend:
+    image: avalon-mail-backend:${AVALON_VERSION:?Set AVALON_VERSION in .env}
+    pull_policy: never

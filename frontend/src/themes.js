@@ -1,23 +1,25 @@
+import { PETALS, STAR } from './components/avalonMark.js';
+
 export const THEMES = {
   system: {
     label: 'System',
     description: 'Match OS light/dark setting',
-    preview: ['#0f0f11', '#f0f0f5', '#7c6af7', '#6366f1'],
+    preview: ['#17191C', '#FCFCFC', '#6182EF', '#2F58DF'],
     vars: {
-      '--bg-primary': '#0f0f11',
-      '--bg-secondary': '#161619',
-      '--bg-tertiary': '#1e1e23',
-      '--bg-elevated': '#242429',
-      '--bg-hover': '#2a2a30',
-      '--border': '#2e2e35',
-      '--border-subtle': '#232328',
-      '--text-primary': '#e8e8ed',
-      '--text-secondary': '#9898a8',
-      '--text-tertiary': '#5a5a6a',
-      '--accent': '#7c6af7',
-      '--accent-text': '#ffffff',
-      '--accent-dim': '#3d3569',
-      '--accent-glow': 'rgba(124,106,247,0.15)',
+      '--bg-primary': '#17191C',
+      '--bg-secondary': '#1B1D20',
+      '--bg-tertiary': '#24262A',
+      '--bg-elevated': '#222428',
+      '--bg-hover': '#2E3034',
+      '--border': '#35373B',
+      '--border-subtle': '#2A2C30',
+      '--text-primary': '#EAECF0',
+      '--text-secondary': '#C0C4CC',
+      '--text-tertiary': '#969BA5',
+      '--accent': '#6182EF',
+      '--accent-text': '#0E1425',
+      '--accent-dim': '#20263C',
+      '--accent-glow': '#24262A',
       '--green': '#4ade80',
       '--red': '#f87171',
       '--amber': '#fbbf24',
@@ -27,22 +29,22 @@ export const THEMES = {
   dark: {
     label: 'Dark',
     description: 'Default dark theme',
-    preview: ['#0f0f11', '#161619', '#7c6af7', '#e8e8ed'],
+    preview: ['#17191C', '#1B1D20', '#6182EF', '#EAECF0'],
     vars: {
-      '--bg-primary': '#0f0f11',
-      '--bg-secondary': '#161619',
-      '--bg-tertiary': '#1e1e23',
-      '--bg-elevated': '#242429',
-      '--bg-hover': '#2a2a30',
-      '--border': '#2e2e35',
-      '--border-subtle': '#232328',
-      '--text-primary': '#e8e8ed',
-      '--text-secondary': '#9898a8',
-      '--text-tertiary': '#5a5a6a',
-      '--accent': '#7c6af7',
-      '--accent-text': '#ffffff',
-      '--accent-dim': '#3d3569',
-      '--accent-glow': 'rgba(124,106,247,0.15)',
+      '--bg-primary': '#17191C',
+      '--bg-secondary': '#1B1D20',
+      '--bg-tertiary': '#24262A',
+      '--bg-elevated': '#222428',
+      '--bg-hover': '#2E3034',
+      '--border': '#35373B',
+      '--border-subtle': '#2A2C30',
+      '--text-primary': '#EAECF0',
+      '--text-secondary': '#C0C4CC',
+      '--text-tertiary': '#969BA5',
+      '--accent': '#6182EF',
+      '--accent-text': '#0E1425',
+      '--accent-dim': '#20263C',
+      '--accent-glow': '#24262A',
       '--green': '#4ade80',
       '--red': '#f87171',
       '--amber': '#fbbf24',
@@ -52,25 +54,25 @@ export const THEMES = {
   light: {
     label: 'Light',
     description: 'Clean light theme',
-    preview: ['#f8f8fc', '#ffffff', '#6366f1', '#1a1a2e'],
+    preview: ['#FCFCFC', '#FFFFFF', '#2F58DF', '#141414'],
     vars: {
-      '--bg-primary': '#f0f0f5',
-      '--bg-secondary': '#ffffff',
-      '--bg-tertiary': '#f5f5fa',
-      '--bg-elevated': '#ffffff',
-      '--bg-hover': '#ebebf5',
-      '--border': '#d8d8e8',
-      '--border-subtle': '#e8e8f0',
-      '--text-primary': '#1a1a2e',
-      '--text-secondary': '#4a4a6a',
-      '--text-tertiary': '#8888aa',
-      '--accent': '#6366f1',
+      '--bg-primary': '#FCFCFC',
+      '--bg-secondary': '#FFFFFF',
+      '--bg-tertiary': '#F5F5F5',
+      '--bg-elevated': '#FFFFFF',
+      '--bg-hover': '#EFEFEF',
+      '--border': '#E2E2E2',
+      '--border-subtle': '#EBEBEB',
+      '--text-primary': '#141414',
+      '--text-secondary': '#4A4A4A',
+      '--text-tertiary': '#6E6E6E',
+      '--accent': '#2F58DF',
       '--accent-text': '#ffffff',
-      '--accent-dim': '#e0e0ff',
-      '--accent-glow': 'rgba(99,102,241,0.12)',
-      '--green': '#16a34a',
-      '--red': '#dc2626',
-      '--amber': '#d97706',
+      '--accent-dim': '#EFF4FF',
+      '--accent-glow': '#F5F5F5',
+      '--green': '#16803C',
+      '--red': '#D92D20',
+      '--amber': '#C77700',
     }
   },
 
@@ -601,33 +603,9 @@ export const THEMES = {
   },
 };
 
-// ── Color helpers ────────────────────────────────────────────────────────────
+// ── Favicon ──────────────────────────────────────────────────────────────────
 
-function hexToRgb(hex) {
-  return [
-    parseInt(hex.slice(1, 3), 16),
-    parseInt(hex.slice(3, 5), 16),
-    parseInt(hex.slice(5, 7), 16),
-  ];
-}
-
-function lighten(hex, t) {
-  return '#' + hexToRgb(hex)
-    .map(c => Math.min(255, Math.round(c + (255 - c) * t)).toString(16).padStart(2, '0'))
-    .join('');
-}
-
-function darken(hex, t) {
-  return '#' + hexToRgb(hex)
-    .map(c => Math.round(c * (1 - t)).toString(16).padStart(2, '0'))
-    .join('');
-}
-
-function buildFaviconSvg(accent, count = 0) {
-  const light = lighten(accent, 0.25);
-  const dark  = darken(accent, 0.30);
-  const [dr, dg, db] = hexToRgb(dark);
-
+function buildFaviconSvg(_accent, count = 0) {
   let badge = '';
   if (count > 0) {
     const label = count > 99 ? '99+' : String(count);
@@ -641,27 +619,11 @@ function buildFaviconSvg(accent, count = 0) {
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="${light}"/>
-      <stop offset="100%" stop-color="${dark}"/>
-    </linearGradient>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="rgba(255,255,255,0.14)"/>
-      <stop offset="100%" stop-color="rgba(255,255,255,0)"/>
-    </linearGradient>
-    <clipPath id="ec">
-      <rect x="5" y="10.5" width="22" height="15" rx="2.5"/>
-    </clipPath>
-  </defs>
-  <rect width="32" height="32" rx="7.5" fill="url(#bg)"/>
-  <rect width="32" height="16" rx="7.5" fill="url(#shine)"/>
-  <rect x="5" y="11.5" width="22" height="15" rx="2.5" fill="rgba(0,0,0,0.18)"/>
-  <rect x="5" y="10.5" width="22" height="15" rx="2.5" fill="white"/>
-  <path d="M5,10.5 L16,20.5 L27,10.5 Z" fill="rgba(${dr},${dg},${db},0.10)" clip-path="url(#ec)"/>
-  <path d="M5,10.5 L16,20.5 L27,10.5" fill="none" stroke="rgba(${dr},${dg},${db},0.38)" stroke-width="1.4" stroke-linejoin="round" clip-path="url(#ec)"/>
-  <line x1="5" y1="25.5" x2="13" y2="20" stroke="rgba(${dr},${dg},${db},0.16)" stroke-width="1.1"/>
-  <line x1="27" y1="25.5" x2="19" y2="20" stroke="rgba(${dr},${dg},${db},0.16)" stroke-width="1.1"/>
+  <rect width="32" height="32" rx="7" fill="#FFFFFF"/>
+  <g transform="translate(2.5 6.05) scale(0.027)">
+    <path fill="#0A0A0C" stroke="#0A0A0C" stroke-width="16" fill-rule="evenodd" d="${PETALS}"/>
+    <path fill="#F4B018" stroke="#F4B018" stroke-width="16" d="${STAR}"/>
+  </g>
   ${badge}
 </svg>`;
 }
@@ -696,6 +658,16 @@ function hashIndex(str) {
 export function senderColor(email) {
   const key = (email || '').toLowerCase().trim();
   return SENDER_PALETTE[key ? hashIndex(key) : 0];
+}
+
+// A sender's round initial: their color as a pale tint with a thin ring, not a solid disc.
+export function senderAvatarStyle(email) {
+  const color = senderColor(email);
+  return {
+    background: `color-mix(in srgb, ${color} 11%, var(--bg-secondary))`,
+    color: `color-mix(in srgb, ${color} 78%, var(--text-primary))`,
+    boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${color} 26%, var(--bg-secondary))`,
+  };
 }
 
 // ── Custom CSS injection ───────────────────────────────────────────────────────
@@ -744,9 +716,9 @@ export function resolveEffectiveTheme(themeName) {
 }
 
 // The theme to use before any stored/server preference is known — i.e. on the
-// login screen and the very first visit. Honors the OS light/dark setting via 'system'.
+// login screen and the very first visit. Light, as Avalon Flow always was.
 export function getInitialTheme() {
-  return 'system';
+  return 'light';
 }
 
 // ── Effective accent (theme value, or a custom-CSS override of --accent) ───────

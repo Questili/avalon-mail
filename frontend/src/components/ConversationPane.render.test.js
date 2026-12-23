@@ -148,12 +148,12 @@ describe('conversation pane', () => {
     assert.equal(pane.style.overflow, 'hidden', 'and it shrinks to its share of a column');
   });
 
-  test('the conversation\'s subject heads the pane, below the thread actions', () => {
+  test('the conversation\'s subject heads the pane, above the thread actions', () => {
     const heading = document.querySelector('#root h2');
     assert.equal(heading?.textContent, 'Re: Welcome', 'the newest message\'s subject, as the phone\'s back bar shows');
     assert.ok(
-      document.querySelector('#root button[aria-label="message.archive"]').compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
-      'under the toolbar, pinned above the cards');
+      document.querySelector('#root button[aria-label="message.archive"]').compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_PRECEDING,
+      'above the toolbar');
   });
 
   test('the opened message actually renders its body, not a permanent skeleton', async () => {
@@ -539,7 +539,8 @@ describe('conversation actions', () => {
       // The dark toggle: a theme test before this one leaves the theme dark.
       'message.downloadEml', 'message.print', 'message.showDark', 'message.aiActions', 'message.star',
     ]);
-    for (const b of toolbar.querySelectorAll('button')) assert.equal(b.textContent.trim(), '', `${b.getAttribute('aria-label')} is an icon`);
+    // Reply and Forward show their names; the rest are icons.
+    assert.deepEqual([...toolbar.querySelectorAll('button')].map(b => b.textContent.trim()).filter(Boolean), ['message.reply', 'message.forward']);
   });
 
   test('the reply menu closes when the pointer leaves it, and focus goes back to its button', async () => {

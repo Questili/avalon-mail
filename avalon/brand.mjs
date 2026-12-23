@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Writes an Avalon Flow copy of this MailFlow checkout. MailFlow's own files stay as upstream has
-// them, so its releases merge without conflicts.
+// Writes an Avalon Flow copy of this checkout: the name, the emails' look and the icons. The app's
+// own look is in the source itself, on this branch.
 //
 //   node avalon/brand.mjs <empty or previous output dir>
 import { execFileSync } from 'node:child_process';
@@ -76,65 +76,29 @@ for (const f of branded) {
   if (after !== before) writeFileSync(path, after);
 }
 
-// ── Wordmark: "Mail" + "Flow" in two spans ───────────────────────────────────
-edit('frontend/src/components/LoginPage.jsx', swap(">Mail</span>", ">{'Avalon\\u00a0'}</span>"));
-edit('frontend/src/components/Sidebar.jsx', text => {
-  const next = text.replace(/^(\s*)Mail$/m, "$1{'Avalon\\u00a0'}");
-  if (/^\s*Mail$/m.test(next)) throw new Error('Sidebar.jsx: more than one "Mail" wordmark');
-  return next;
-});
+// ── Emails: the wordmark is "Mail" + "Flow" in two spans ───────────────────
 for (const f of ['services/secondFactor.js', 'routes/auth.js', 'routes/admin.js']) {
   edit(`backend/src/${f}`, swap('>Mail</span>', '>Avalon&nbsp;</span>'));
 }
 
 // ── Colour ───────────────────────────────────────────────────────────────────
-const DARK = '#D65A14';
-const LIGHT = '#B84A0C';
 const accent = text => text
-  .replaceAll('#7c6af7', DARK)
-  .replaceAll('#3d3569', '#4A2412')
-  .replace(/rgba\(124, ?106, ?247/g, 'rgba(214,90,20');
+  .replaceAll('#7c6af7', '#2F58DF')
+  .replaceAll('#3d3569', '#20263C')
+  .replace(/rgba\(124, ?106, ?247/g, 'rgba(47,88,223');
 for (const f of branded) {
   const path = join(out, f);
   const before = readFileSync(path, 'utf8');
   const after = accent(before);
   if (after !== before) writeFileSync(path, after);
 }
-edit('frontend/src/themes.js', all(
-  swap("'--accent': '#6366f1'", `'--accent': '${LIGHT}'`),
-  swap("'--accent-dim': '#e0e0ff'", "'--accent-dim': '#FBE3D4'"),
-  swap("'--accent-glow': 'rgba(99,102,241,0.12)'", "'--accent-glow': 'rgba(184,74,12,0.12)'"),
-  swap("'#6366f1'", `'${LIGHT}'`, 2),
-));
 
-// ── Logo ─────────────────────────────────────────────────────────────────────
-const [petals, star] = [...readFileSync(join(here, 'art/mark.svg'), 'utf8').matchAll(/ d="([^"]+)"/g)].map(m => m[1]);
-writeFileSync(join(out, 'frontend/src/components/avalonMark.js'),
-  `export const PETALS = ${JSON.stringify(petals)};\nexport const STAR = ${JSON.stringify(star)};\n`);
-cpSync(join(here, 'LogoMark.jsx'), join(out, 'frontend/src/components/LogoMark.jsx'));
-edit('frontend/src/themes.js', text => {
-  const start = text.indexOf('  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"');
-  const end = text.indexOf('</svg>`;', start);
-  const head = text.indexOf('function buildFaviconSvg(accent, count = 0) {');
-  const badge = text.indexOf("  let badge = '';", head);
-  if (head < 0 || badge < 0 || start < badge || end < 0) throw new Error('themes.js: buildFaviconSvg changed');
-  return "import { PETALS, STAR } from './components/avalonMark.js';\n"
-    + text.slice(0, head)
-    + 'function buildFaviconSvg(_accent, count = 0) {\n'
-    + text.slice(badge, start)
-    + '  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">\n'
-    + '  <rect width="32" height="32" rx="7" fill="#2A1810"/>\n'
-    + '  <g transform="translate(2.5 6.05) scale(0.027)">\n'
-    + '    <path fill="#F3E3CC" stroke="#F3E3CC" stroke-width="16" fill-rule="evenodd" d="${PETALS}"/>\n'
-    + '    <path fill="#FF8A2A" stroke="#FF8A2A" stroke-width="16" d="${STAR}"/>\n'
-    + '  </g>\n  ${badge}\n'
-    + text.slice(end);
-});
+// ── Icons ────────────────────────────────────────────────────────────────────
 for (const f of readdirSync(join(here, 'public'))) {
   if (!files.includes(`frontend/public/${f}`)) throw new Error(`frontend/public/${f} is gone upstream`);
   cpSync(join(here, 'public', f), join(out, 'frontend/public', f));
 }
-edit('frontend/public/manifest.json', swap('"background_color": "#0f0f11"', '"background_color": "#2A1810"'));
+edit('frontend/public/manifest.json', swap('"background_color": "#0f0f11"', '"background_color": "#FFFFFF"'));
 
 // ── Source and credit (AGPL-3.0 section 13) ──────────────────────────────────
 edit('frontend/src/components/AdminPanel.jsx', all(

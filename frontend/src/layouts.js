@@ -35,9 +35,9 @@ export const LAYOUTS = {
     descriptionKey: 'messageList.layouts.comfortable.description',
     description: 'Spacious rows with generous padding for easy scanning',
     direction: 'row',
-    listWidth: 360,
-    rowPy: 16,
-    rowPx: 16,
+    listWidth: 400,
+    rowPy: 10,
+    rowPx: 8,
   },
 
   wide: {
@@ -47,7 +47,7 @@ export const LAYOUTS = {
     description: 'Broad list shows longer subjects and previews',
     direction: 'row',
     listWidth: 560,
-    rowPy: 13,
+    rowPy: 10,
     rowPx: 16,
   },
 

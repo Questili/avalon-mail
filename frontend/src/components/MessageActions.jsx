@@ -78,6 +78,9 @@ export const MoreIcon = () => (
     <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
   </svg>
 );
+export const CloseIcon = () => (
+  <svg {...svg}><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+);
 export const ChevronIcon = ({ size = 11, strokeWidth = 2 }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <polyline points="6 9 12 15 18 9"/>
@@ -156,7 +159,7 @@ const touchSize = {
 // title still shows on hover: it is what explains why.
 export function ActionBtn({
   children, onClick, label, title, danger, style: extraStyle, pressed, disabled = false, touch = false,
-  popup = false, expanded, btnRef,
+  popup = false, expanded, btnRef, text,
 }) {
   const [hov, setHov] = useState(false);
   return (
@@ -176,17 +179,24 @@ export function ActionBtn({
       style={{
         background: hov ? (danger ? 'rgba(248,113,113,0.1)' : 'var(--bg-tertiary)') : 'transparent',
         border: '1px solid ' + (hov ? (danger ? 'rgba(248,113,113,0.3)' : 'var(--border)') : 'transparent'),
-        borderRadius: 6, padding: '6px 8px',
+        borderRadius: 8, padding: '7px 8px', fontFamily: 'inherit',
         color: danger ? (hov ? 'var(--red)' : 'var(--text-tertiary)') : 'var(--text-secondary)',
         cursor: disabled ? 'default' : 'pointer', fontSize: 13,
         display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5,
         transition: 'all 0.1s',
         opacity: disabled ? 0.45 : 1,
         ...(touch ? touchSize : {}),
+        // A main action names itself: outlined, with its label. A phone's row has no room for it.
+        ...(text && !touch ? {
+          height: 34, padding: '0 12px', gap: 8, boxSizing: 'border-box', flexShrink: 0, whiteSpace: 'nowrap',
+          background: hov ? 'var(--bg-tertiary)' : 'var(--bg-secondary)', border: '1px solid var(--border)',
+          color: 'var(--text-primary)', fontSize: 13, fontWeight: 500,
+        } : {}),
         ...extraStyle,
       }}
     >
       {children}
+      {text && !touch ? text : null}
     </button>
   );
 }
@@ -253,7 +263,7 @@ export function ReplySplitButton({ defaultReplyAll, onReply, title, touch = fals
     : { label: t('message.replyAll'), replyAll: true };
   return (
     <div style={{ position: 'relative', display: 'flex', ...(touch ? { minWidth: REPLY_SPLIT_MIN } : {}) }}>
-      <ActionBtn onClick={() => { setOpen(false); onReply(defaultReplyAll); }} label={label} title={title ?? label} touch={touch} style={{ borderRadius: '6px 0 0 6px' }}>
+      <ActionBtn onClick={() => { setOpen(false); onReply(defaultReplyAll); }} label={label} title={title ?? label} touch={touch} text={label} style={{ borderRadius: '8px 0 0 8px' }}>
         {defaultReplyAll ? <ReplyAllIcon /> : <ReplyIcon />}
       </ActionBtn>
       <button
@@ -265,15 +275,15 @@ export function ReplySplitButton({ defaultReplyAll, onReply, title, touch = fals
         aria-haspopup="menu"
         aria-expanded={open}
         style={{
-          background: 'transparent', border: '1px solid transparent',
-          borderLeft: '1px solid var(--border-subtle)',
-          borderRadius: '0 6px 6px 0', padding: '5px 6px',
+          background: 'var(--bg-secondary)', border: `1px solid ${touch ? 'transparent' : 'var(--border)'}`,
+          borderLeft: touch ? '1px solid var(--border-subtle)' : 'none',
+          borderRadius: '0 8px 8px 0', padding: '5px 8px',
           color: 'var(--text-secondary)', cursor: 'pointer',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           ...(touch ? { width: 28, minWidth: CHEVRON_MIN, minHeight: TOUCH_TARGET, flexShrink: 1, padding: '5px 2px', boxSizing: 'border-box' } : {}),
         }}
         onMouseEnter={e => { e.currentTarget.style.background = 'var(--bg-tertiary)'; }}
-        onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; }}
+        onMouseLeave={e => { e.currentTarget.style.background = 'var(--bg-secondary)'; }}
       >
         <ChevronIcon />
       </button>
@@ -287,7 +297,7 @@ export function ReplySplitButton({ defaultReplyAll, onReply, title, touch = fals
             top: '100%', left: 0, marginTop: 4,
             background: 'var(--bg-elevated)', border: '1px solid var(--border)',
             borderRadius: 8, overflow: 'hidden',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.4)', minWidth: 150,
+            boxShadow: 'var(--shadow-popover)', minWidth: 150,
           }}
         >
           {choose => (
@@ -346,7 +356,7 @@ function AiMenuButton({ ai, touch }) {
           style={{
             top: '100%', right: 0, marginTop: 6, minWidth: 220,
             background: 'var(--bg-elevated, var(--bg-secondary))', border: '1px solid var(--border)',
-            borderRadius: 8, boxShadow: '0 6px 20px rgba(0,0,0,0.25)', padding: 4,
+            borderRadius: 8, boxShadow: 'var(--shadow-popover)', padding: 4,
           }}
         >
           {choose => <>
@@ -412,7 +422,7 @@ export function MessageTools({ isMobile, items, ai = null }) {
             top: '100%', right: 0, marginTop: 4,
             background: 'var(--bg-elevated)', border: '1px solid var(--border)',
             borderRadius: 8, overflow: 'hidden',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.4)', minWidth: 190,
+            boxShadow: 'var(--shadow-popover)', minWidth: 190,
           }}
         >
           {choose => all.map((item, i) => (
@@ -440,22 +450,21 @@ export function MessageTools({ isMobile, items, ai = null }) {
   );
 }
 
-const noticeStyle = accent => ({
+const noticeStyle = {
   marginBottom: 10, padding: '9px 14px',
   background: 'var(--bg-secondary)',
   border: '1px solid var(--border)',
-  borderLeft: `3px solid ${accent}`,
   borderRadius: 8,
   display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
   fontSize: 12, color: 'var(--text-secondary)',
-});
+};
 
 // Remote images were blocked: load them for this message, or always for the sender or its domain.
 export function RemoteImagesNotice({ fromEmail, onLoad, onAllowSender, onAllowDomain, saving = false }) {
   const { t } = useTranslation();
   const domain = fromEmail?.includes('@') ? fromEmail.split('@')[1] : '';
   return (
-    <div className="msg-notice" style={noticeStyle('var(--accent)')}>
+    <div className="msg-notice" style={noticeStyle}>
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none"
         stroke="var(--accent)" strokeWidth="2" style={{ flexShrink: 0 }} aria-hidden="true">
         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
@@ -487,7 +496,7 @@ export function RemoteImagesNotice({ fromEmail, onLoad, onAllowSender, onAllowDo
 export function UnsubscribeNotice({ status, onUnsubscribe }) {
   const { t } = useTranslation();
   return (
-    <div className="msg-notice" style={noticeStyle('var(--text-tertiary)')}>
+    <div className="msg-notice" style={noticeStyle}>
       <span style={{ flex: 1 }}>{t('message.unsubscribe.info')}</span>
       <button
         type="button"

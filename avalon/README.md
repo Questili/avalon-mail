@@ -1,11 +1,13 @@
 # Avalon Flow mail
 
 A rebranded copy of [MailFlow](https://github.com/maathimself/mailflow) by maathimself, under the
-same [AGPL-3.0 licence](../LICENSE). Modified by Questili since 23 December 2026: the name, logo and
-colours, and the source link.
+same [AGPL-3.0 licence](../LICENSE). Modified by Questili since 23 December 2026: the name, logo,
+layout, colours and font, and the source link.
 
-MailFlow's files are unchanged here. `avalon/brand.mjs` writes the rebranded copy that the images
-are built from, and stops when a MailFlow release has moved something it changes.
+The app's look is edited in `frontend/src` on this branch, so a MailFlow release can conflict there;
+run `npm test` in `frontend` after merging. The name stays MailFlow in the source: `avalon/brand.mjs`
+writes the renamed copy that the images are built from, and stops when a release has moved something
+it changes.
 
 ## Update to a new MailFlow release
 

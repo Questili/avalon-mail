@@ -1198,14 +1198,14 @@ describe('dark email bodies', () => {
 
   test('a plain-text message follows a dark theme, and switches to the original and back', async () => {
     await open('dark-text-1', { text: 'plain words' });
-    assert.equal(textCard().style.background, 'var(--bg-primary)');
+    assert.equal(textCard().style.background, 'var(--bg-secondary)');
     assert.equal(toggle().getAttribute('aria-label'), 'message.showOriginal');
     assert.equal(toggle().getAttribute('aria-pressed'), 'true');
     await click(toggle());
     assert.equal(textCard().style.background, 'white');
     assert.equal(toggle().getAttribute('aria-label'), 'message.showDark');
     await click(toggle());
-    assert.equal(textCard().style.background, 'var(--bg-primary)');
+    assert.equal(textCard().style.background, 'var(--bg-secondary)');
   });
 
   test("HTML with its own dark design follows the setting, and the toggle switches it", async () => {

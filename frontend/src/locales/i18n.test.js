@@ -680,6 +680,10 @@ const LOCALE_SPECIFIC_KEYS = new Set(
 // found by a plain text search of the source. Add here to suppress false
 // "unused key" failures.
 const DYNAMIC_KEYS = new Set([
+  // MailFlow's controls that Avalon Flow's layout leaves out; kept so its locale files merge cleanly.
+  'messageList.messagesPerPage',
+  'sidebar.allInboxes',
+  'sidebar.unifiedViews',
   // t(`shortcuts.visibleMailbox.${kind}`) — numbered mailbox text shares a template.
   'shortcuts.visibleMailbox.label',
   'shortcuts.visibleMailbox.description',
@@ -746,6 +750,9 @@ const I18N_ATTRS = ['title', 'placeholder', 'aria-label', 'alt'];
 // Plain strings that are intentionally NOT translated (technical terms,
 // brand names, format placeholders). Add with a comment explaining why.
 const HARDCODED_OK = new Set([
+  // The brand name, and Avalon Flow's own label: it ships in English only.
+  'MailFlow',
+  'Commands',
   // CSS/DOM placeholder for a variable-name input field — not a sentence
   'value',
   // Tooltip label for a rich-text editor colour input — purely visual affordance,

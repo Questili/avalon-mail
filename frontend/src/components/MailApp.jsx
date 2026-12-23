@@ -21,6 +21,7 @@ import { selectedPickerMessage } from '../utils/labelPicker.js';
 import { applyMarkRead } from '../utils/markRead.js';
 import { buildKeyMap, resolveShortcutAction, shortcutActionText, getEffectiveShortcuts, getGroupedActions, parseModKey, modLabel, SPECIAL_KEYS, SPECIAL_KEY_LABELS } from '../utils/defaultShortcuts.js';
 import Sidebar from './Sidebar.jsx';
+import TopBar, { TopBarSlots, useTopBarSlots } from './TopBar.jsx';
 import MessageList from './MessageList.jsx';
 import ReadingPane from './ReadingPane.jsx';
 import NotificationToasts from './NotificationToasts.jsx';
@@ -129,6 +130,7 @@ export default function MailApp() {
   const labelPickerRef = useRef(null);
   useEffect(() => { labelPickerRef.current = labelPickerMessage; }, [labelPickerMessage]);
   const isMobile = useMobile();
+  const topBar = useTopBarSlots();
   const sidebarDragRef = useRef(null);
   const sidebarResizeRef = useRef(null);
   const listResizeRef = useRef(null);
@@ -928,40 +930,32 @@ export default function MailApp() {
           </div>
         </>
       ) : (
-        <>
+        <TopBarSlots.Provider value={topBar.slots}>
+        <div style={{ flex: 1, minWidth: 0, height: '100%', display: 'flex', flexDirection: 'column' }}>
+          <TopBar searchRef={topBar.setSearch} accountRef={topBar.setAccount} onOpenCommands={() => setPaletteOpen(true)} />
+          <div style={{ flex: 1, minHeight: 0, display: 'flex' }}>
           <Sidebar />
           {!sidebarCollapsed && (
-            <div
-              onMouseDown={handleSidebarResizeMouseDown}
-              style={{
-                width: 4, flexShrink: 0, cursor: 'col-resize',
-                background: 'var(--border-subtle)',
-                transition: 'background 0.15s',
-                zIndex: 10,
-              }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'var(--accent)'; }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'var(--border-subtle)'; }}
-            />
+            <div className="pane-handle" onMouseDown={handleSidebarResizeMouseDown} style={{ width: 8, marginLeft: -4, marginRight: -4 }} />
           )}
           <div style={{
             flex: 1, display: 'flex', overflow: 'hidden',
             minWidth: 0, flexDirection: currentLayout.direction,
             height: '100%',
-            // A standalone PWA draws under the status bar; the sidebar header already clears it.
-            paddingTop: 'var(--sat)',
+            padding: 8, boxSizing: 'border-box',
           }}>
             {/* Kept mounted so scroll/state survive navigation (Contacts from its first opening). */}
-            <div style={{ display: showContacts ? 'flex' : 'none', flex: 1, minWidth: 0, overflow: 'hidden', height: '100%' }}>
+            <div className="pane-card" style={{ display: showContacts ? 'flex' : 'none', flex: 1, minWidth: 0, overflow: 'hidden', height: '100%' }}>
               {contactsOpened && <Suspense fallback={lazyFallback}><ContactsPage /></Suspense>}
             </div>
-            <div style={{ display: showContacts ? 'none' : 'flex', flex: 1, minWidth: 0, overflow: 'hidden', height: '100%', flexDirection: currentLayout.direction }}>
+            <div style={{ display: showContacts ? 'none' : 'flex', flex: 1, minWidth: 0, height: '100%', flexDirection: currentLayout.direction, gap: currentLayout.direction === 'column' ? 8 : 0 }}>
               {listFirst ? (
                 <>
                   {/* Both stay mounted, as on a phone, so the list keeps its place behind a message. */}
-                  <div style={{ display: selectedMessageId ? 'none' : 'flex', flex: 1, minWidth: 0, overflow: 'hidden', height: '100%' }}>
+                  <div style={{ display: selectedMessageId ? 'none' : 'flex', flex: 1, minWidth: 0, height: '100%' }}>
                     <MessageList />
                   </div>
-                  <div style={{ display: selectedMessageId ? 'flex' : 'none', flex: 1, minWidth: 0, overflow: 'hidden', height: '100%' }}>
+                  <div className="pane-card" style={{ display: selectedMessageId ? 'flex' : 'none', flex: 1, minWidth: 0, overflow: 'hidden', height: '100%' }}>
                     <ReadingPane />
                   </div>
                 </>
@@ -969,18 +963,11 @@ export default function MailApp() {
               <>
               <MessageList />
               {currentLayout.direction === 'row' && (
-                <div
-                  onMouseDown={handleListResizeMouseDown}
-                  style={{
-                    width: 4, flexShrink: 0, cursor: 'col-resize',
-                    background: 'var(--border-subtle)',
-                    transition: 'background 0.15s',
-                  }}
-                  onMouseEnter={e => { e.currentTarget.style.background = 'var(--accent)'; }}
-                  onMouseLeave={e => { e.currentTarget.style.background = 'var(--border-subtle)'; }}
-                />
+                <div className="pane-handle" onMouseDown={handleListResizeMouseDown} style={{ width: 10 }} />
               )}
-              <ReadingPane />
+              <div className="pane-card" style={{ display: 'flex', flex: 1, minWidth: 0, minHeight: 0, overflow: 'hidden' }}>
+                <ReadingPane />
+              </div>
               </>
               )}
               {/* Generic right-sidebar column, populated from the content seam above. */}
@@ -988,16 +975,7 @@ export default function MailApp() {
                 <>
                   {/* Resize handle is omitted while the sidebar is hidden. */}
                   {!rightSidebarHidden && (
-                    <div
-                      onMouseDown={handleRightSidebarResizeMouseDown}
-                      style={{
-                        width: 4, flexShrink: 0, cursor: 'col-resize',
-                        background: 'var(--border-subtle)',
-                        transition: 'background 0.15s',
-                      }}
-                      onMouseEnter={e => { e.currentTarget.style.background = 'var(--accent)'; }}
-                      onMouseLeave={e => { e.currentTarget.style.background = 'var(--border-subtle)'; }}
-                    />
+                    <div className="pane-handle" onMouseDown={handleRightSidebarResizeMouseDown} style={{ width: 10 }} />
                   )}
                   {/* Column wrapper collapses its width when hidden (message list reflows);
                       the inner block keeps its full width and slides off the right edge.
@@ -1043,7 +1021,9 @@ export default function MailApp() {
               )}
             </div>
           </div>
-        </>
+          </div>
+        </div>
+        </TopBarSlots.Provider>
       )}
 
       <InboxReplyDraftObserver />

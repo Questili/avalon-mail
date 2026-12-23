@@ -6,12 +6,12 @@
 export const FONT_SETS = {
   default: {
     label: 'MailFlow Default',
-    description: 'DM Sans × Fraunces — refined and contemporary',
-    preview: { heading: 'Fraunces', body: 'DM Sans', mono: 'JetBrains Mono' },
+    description: 'Geist × Geist Mono — clean and neutral',
+    preview: { heading: 'Geist', body: 'Geist', mono: 'Geist Mono' },
     vars: {
-      '--font-sans': "'DM Sans', sans-serif",
-      '--font-mono': "'JetBrains Mono', monospace",
-      '--font-display': "'Fraunces', serif",
+      '--font-sans': "'Geist', sans-serif",
+      '--font-mono': "'Geist Mono', monospace",
+      '--font-display': "'Geist', sans-serif",
     },
   },
 

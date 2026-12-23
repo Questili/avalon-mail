@@ -44,6 +44,7 @@ import {
   ActionBtn, MessageTools, ReplySplitButton, RemoteImagesNotice, UnsubscribeNotice, TOUCH_MIN,
   AiReplyIcon, ForwardIcon, ArchiveIcon, MoveIcon, SpamIcon, HamIcon, TodoistIcon, ReadStateIcon, HeadersIcon,
   DownloadIcon, PrintIcon, DarkToggleIcon, StarIcon, TrashIcon, useShortcutTitle,
+  CloseIcon,
 } from './MessageActions.jsx';
 const USE_DIV_RENDER = import.meta.env.VITE_EMAIL_DIV_RENDER === 'true';
 const MESSAGE_OPENING_EVENT = 'mailflow:message-opening';
@@ -63,7 +64,7 @@ if (USE_DIV_RENDER) {
   ({ prepareEmailHtml }                    = await import('../utils/scopeEmailCss.js'));
   ({ injectEmailStyles, removeEmailStyles } = await import('../utils/emailStyleRegistry.js'));
 }
-import { senderColor } from '../themes.js';
+import { senderAvatarStyle } from '../themes.js';
 import MessageHeaderModal from './MessageHeaderModal.jsx';
 import FolderIcon from './FolderIcon.jsx';
 import TodoistTaskModal from './TodoistTaskModal.jsx';
@@ -962,7 +963,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
     return (
       <div style={{
         flex: 1, display: 'flex', flexDirection: 'column',
-        background: 'var(--bg-primary)',
+        background: isMobile ? 'var(--bg-primary)' : 'var(--bg-secondary)',
       }}>
         {isMobile && (
           <div style={{
@@ -991,7 +992,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
         }}>
           <div style={{
             width: 48, height: 48, borderRadius: 14,
-            background: 'var(--bg-secondary)', display: 'flex',
+            background: 'var(--bg-tertiary)', display: 'flex',
             alignItems: 'center', justifyContent: 'center', color: 'var(--text-tertiary)',
           }}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -1388,6 +1389,22 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
 
   const attachments = body?.attachments || [];
 
+  const subjectLine = (
+    <>
+      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        {(() => {
+          const paneSubject = resolvedSubject || message.subject;
+          return (paneSubject && paneSubject !== '(no subject)')
+            ? paneSubject
+            : t('message.noSubject');
+        })()}
+      </span>
+      <SpamBadge message={message} onClick={(m) => setSpamExplainMessageId(m.id)} />
+      <HeaderTags message={message} />
+      <PluginSlot name="message-header-meta" ctx={{ message, account }} />
+    </>
+  );
+
   return (
     <div
       ref={paneRef}
@@ -1463,16 +1480,31 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
         </div>
       )}
 
+      {!isMobile && (
+        <div style={{ padding: '16px 20px 0', flexShrink: 0, background: 'var(--bg-secondary)' }}>
+          <h2 style={{
+            margin: 0, fontSize: 18, fontWeight: 600, lineHeight: 1.35, letterSpacing: '-0.01em', color: 'var(--text-primary)',
+            display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6,
+          }}>
+            {subjectLine}
+          </h2>
+          <div style={{ marginTop: 3, fontSize: 12.5, color: 'var(--text-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {message.from_name ? `${message.from_name} <${message.from_email}>` : message.from_email}
+          </div>
+        </div>
+      )}
+
       {/* Toolbar, always pinned at top, never scrolls. The buttons are MessageActions', which every
           message of a conversation shares (#650). On a phone each is a 44 px touch target, edge to edge,
           giving way down to TOUCH_MIN when a larger font size leaves the row too narrow.
           A labeled group of plain buttons, each its own Tab stop, rather than role="toolbar", which
           promises arrow-key movement between them that the pane has never had. */}
       <div role="group" aria-label={t('shortcuts.groups.messageActions')} style={{
-        padding: isMobile ? '0 8px' : '8px 16px', borderBottom: '1px solid var(--border-subtle)',
-        display: 'flex', alignItems: 'center', gap: isMobile ? 0 : 6, flexShrink: 0,
-        boxShadow: paneScrolled ? '0 1px 10px rgba(0,0,0,0.2)' : 'none',
-        transition: 'box-shadow 0.2s ease',
+        padding: isMobile ? '0 8px' : '12px 20px 14px', borderBottom: '1px solid var(--border-subtle)',
+        display: 'flex', alignItems: 'center', gap: isMobile ? 0 : 4, flexShrink: 0,
+        ...(isMobile
+          ? { boxShadow: paneScrolled ? '0 1px 10px rgba(0,0,0,0.2)' : 'none', transition: 'box-shadow 0.2s ease' }
+          : { flexWrap: 'wrap', background: 'var(--bg-secondary)' }),
       }}>
         <ReplySplitButton
           key={`reply-${message.id}-${menuEpoch}`}
@@ -1488,7 +1520,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
           </ActionBtn>
         )}
 
-        <ActionBtn onClick={handleForward} label={t('message.forward')} title={withShortcut(t('message.forward'), 'forward')} touch={isMobile}>
+        <ActionBtn onClick={handleForward} label={t('message.forward')} title={withShortcut(t('message.forward'), 'forward')} touch={isMobile} text={t('message.forward')} style={isMobile ? undefined : { margin: '0 6px 0 4px' }}>
           <ForwardIcon />
         </ActionBtn>
 
@@ -1594,6 +1626,12 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
         <ActionBtn onClick={handleDelete} label={t('message.delete')} danger touch={isMobile}>
           <TrashIcon />
         </ActionBtn>
+
+        {!isMobile && !windowMode && !listFirst && (
+          <ActionBtn onClick={closeOpenMessage} label={t('common.close', 'Close')}>
+            <CloseIcon />
+          </ActionBtn>
+        )}
       </div>
 
       {/* Swiping between messages on a phone (#229): the next and previous rows of the list, opened
@@ -1613,23 +1651,18 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
         onContextMenu={handlePaneContextMenu}
         style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', background: 'var(--bg-primary)' }}
       >
-      <div style={{ padding: isMobile ? '12px 0 0' : '24px 28px 0' }}>
+      <div className={isMobile ? undefined : 'pane-card'} style={isMobile ? undefined : { maxWidth: 980, margin: '16px auto', width: 'calc(100% - 32px)', boxSizing: 'border-box', overflow: 'hidden' }}>
+      <div style={{ padding: isMobile ? '12px 0 0' : 0 }}>
 
         {/* Sender card — subject lives here as the card header */}
         <div className="msg-card" style={{
-          marginBottom: isMobile ? 12 : 24,
-          marginLeft: isMobile ? 0 : undefined,
-          marginRight: isMobile ? 0 : undefined,
+          marginBottom: isMobile ? 12 : 0,
           background: 'var(--bg-secondary)',
-          borderRadius: isMobile ? 0 : 10,
-          border: isMobile ? 'none' : '1px solid var(--border-subtle)',
           borderBottom: '1px solid var(--border-subtle)',
-          borderLeft: message?.account_color ? `3px solid ${message.account_color}` : undefined,
           overflow: 'hidden',
-          boxShadow: isMobile ? 'none' : 'var(--shadow-soft), inset 0 1px 0 rgba(255,255,255,0.04)',
         }}>
-          {/* Subject */}
-          <div style={{
+          {/* Subject — a wide pane has it in the header above */}
+          {isMobile && <div style={{
             padding: '14px 16px 12px',
             borderBottom: '1px solid var(--border-subtle)',
             fontSize: 17, fontWeight: 600,
@@ -1637,27 +1670,17 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
             fontFamily: 'var(--font-display)',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                {(() => {
-                  const paneSubject = resolvedSubject || message.subject;
-                  return (paneSubject && paneSubject !== '(no subject)')
-                    ? paneSubject
-                    : t('message.noSubject');
-                })()}
-              </span>
-              <SpamBadge message={message} onClick={(m) => setSpamExplainMessageId(m.id)} />
-              <HeaderTags message={message} />
-              <PluginSlot name="message-header-meta" ctx={{ message, account }} />
+              {subjectLine}
             </div>
-          </div>
+          </div>}
 
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '12px 16px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: isMobile ? '12px 16px' : '16px 20px 14px' }}>
             {/* Avatar */}
             <div style={{
-              width: 40, height: 40, borderRadius: '50%', flexShrink: 0,
-              background: senderColor(message.from_email || message.from_name),
+              width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
+              ...senderAvatarStyle(message.from_email || message.from_name),
               display: 'flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 16, fontWeight: 700, color: 'white',
+              fontSize: 14, fontWeight: 600,
               position: 'relative', overflow: 'hidden',
             }}>
               {(message.from_name || message.from_email || '?')[0].toUpperCase()}
@@ -1823,16 +1846,17 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
 
         </div>
 
+        <div style={{ padding: isMobile ? 0 : '0 20px' }}>
         {/* Attachments */}
         {attachments.length > 0 && (
-          <div style={{ marginBottom: 20 }}>
+          <div style={{ margin: isMobile ? '0 0 20px' : '16px 0 4px' }}>
             <AttachmentStrip key={message.id} messageId={message.id} attachments={attachments} />
           </div>
         )}
 
         {/* AI action results — pinned boxes above the message (#204) */}
         {Object.keys(aiResults).length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, margin: isMobile ? '0 0 16px' : '16px 0 4px' }}>
             {Object.entries(aiResults).map(([key, result]) => {
               const action = key === BUILTIN_SUMMARIZE.id
                 ? BUILTIN_SUMMARIZE
@@ -1916,11 +1940,13 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
             </button>
           </div>
         )}
+        </div>
       </div>
 
       {/* HTML email — iframe sized to full content height; outer container scrolls */}
       {!loadingBody && !bodyError && body?.html && (
-        <div style={{ padding: isMobile ? '0 0 16px' : '0 28px 24px' }}>
+        <div style={{ padding: isMobile ? '0 0 16px' : 0 }}>
+          <div className={isMobile ? undefined : 'reading-notices'}>
           {/* Unsubscribe banner — shown for newsletter messages that have a List-Unsubscribe header */}
           {message.list_unsubscribe && !message.unsubscribed_at && unsubscribeStatus !== 'done' && (
             <UnsubscribeNotice status={unsubscribeStatus} onUnsubscribe={handleUnsubscribe} />
@@ -1932,7 +1958,6 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
               marginBottom: 10, padding: '9px 14px',
               background: 'var(--bg-secondary)',
               border: '1px solid var(--border)',
-              borderLeft: '3px solid var(--text-tertiary)',
               borderRadius: 8,
               display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
               fontSize: 12, color: 'var(--text-secondary)',
@@ -1964,14 +1989,13 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
               saving={savingAllow}
             />
           )}
+          </div>
           <div className="msg-card" style={{
             position: 'relative',
-            padding: '14px 16px 12px',
+            padding: isMobile ? '14px 16px 12px' : '20px 20px 24px',
             // The frame's own background, so the card and the body read as one surface: the
             // sender's dark background where their design sets one, otherwise the theme's.
-            background: shownDark ? (frameResult?.surface || 'var(--bg-primary)') : 'white',
-            borderRadius: isMobile ? 0 : 10,
-            border: isMobile || shownDark ? 'none' : '1px solid var(--border-subtle)',
+            background: shownDark ? (frameResult?.surface || 'var(--bg-secondary)') : 'white',
             overflow: 'hidden',
             // contain:layout establishes a containing block for any position:fixed
             // descendants (including the inner email div if email CSS repositions it).
@@ -2022,8 +2046,9 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
       {/* Plain-text email — no internal scroll, outer container handles it */}
       {!loadingBody && !bodyError && body?.text && !body?.html && (
         <div style={{
-          padding: isMobile ? '0 0px 16px' : '0 28px 24px',
+          padding: isMobile ? '0 0px 16px' : 0,
         }}>
+          <div className={isMobile ? undefined : 'reading-notices'}>
           {message.list_unsubscribe && !message.unsubscribed_at && unsubscribeStatus !== 'done' && (
             <UnsubscribeNotice status={unsubscribeStatus} onUnsubscribe={handleUnsubscribe} />
           )}
@@ -2031,7 +2056,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
             <div className="msg-notice" style={{
               marginBottom: 10, padding: '9px 14px',
               background: 'var(--bg-secondary)', border: '1px solid var(--border)',
-              borderLeft: '3px solid var(--text-tertiary)', borderRadius: 8,
+              borderRadius: 8,
               display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
               fontSize: 12, color: 'var(--text-secondary)',
             }}>
@@ -2047,13 +2072,12 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
               </button>
             </div>
           )}
+          </div>
           <div className="msg-card" style={{
-            margin: 0, padding: '14px 16px 12px',
+            margin: 0, padding: isMobile ? '14px 16px 12px' : '20px 20px 24px',
             whiteSpace: 'pre-wrap', wordBreak: 'break-word',
             fontSize: 14, color: bodyDark ? 'var(--text-primary)' : '#1a1a1a', lineHeight: 1.7,
-            fontFamily: 'DM Sans, sans-serif', background: bodyDark ? 'var(--bg-primary)' : 'white',
-            borderRadius: isMobile ? 0 : 10,
-            border: isMobile || bodyDark ? 'none' : '1px solid var(--border-subtle)',
+            fontFamily: 'var(--font-sans)', background: bodyDark ? 'var(--bg-secondary)' : 'white',
             overflow: 'hidden',
           }}
             // <body> is translate="no" so a browser translator cannot break React's DOM (see
@@ -2065,6 +2089,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
           />
         </div>
       )}
+      </div>{/* end card */}
       </div>{/* end single scroll container */}
       </SwipePager>
 

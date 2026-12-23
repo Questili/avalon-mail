@@ -8,12 +8,12 @@ import { fileURLToPath } from 'node:url';
 const sharp = createRequire(import.meta.url)(process.argv[2] || 'sharp');
 const here = dirname(fileURLToPath(import.meta.url));
 const [petals, star] = [...readFileSync(join(here, 'art/mark.svg'), 'utf8').matchAll(/ d="([^"]+)"/g)].map(m => m[1]);
-const mark = (scale, stroke, a = '#F3E3CC', b = '#FF8A2A') =>
+const mark = (scale, stroke, a = '#0A0A0C', b = '#F4B018') =>
   `<g transform="translate(${(1024 - 1000 * scale) / 2} ${(1024 - 737 * scale) / 2}) scale(${scale})">`
   + `<path fill="${a}" stroke="${a}" stroke-width="${stroke}" fill-rule="evenodd" d="${petals}"/>`
   + `<path fill="${b}" stroke="${b}" stroke-width="${stroke}" d="${star}"/></g>`;
 const svg = (body, rx = null) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">`
-  + (rx === null ? '' : `<rect width="1024" height="1024" rx="${rx}" fill="#2A1810"/>`) + body + '</svg>';
+  + (rx === null ? '' : `<rect width="1024" height="1024" rx="${rx}" fill="#FFFFFF"/>`) + body + '</svg>';
 const png = (source, size, name) =>
   sharp(Buffer.from(source), { density: 300 }).resize(size, size).png().toFile(join(here, 'public', name));
 
