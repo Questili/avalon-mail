@@ -390,7 +390,9 @@ export const api = {
 
   // Accounts
   getAccounts: (opts) => request('GET', '/accounts', undefined, undefined, opts),
-  addAccount: (data) => request('POST', '/accounts', data),
+  // { wait: true } answers once the first connection has worked, and fails (keeping nothing) when
+  // the server refused it.
+  addAccount: (data, { wait = false } = {}) => request('POST', `/accounts${wait ? '?wait=1' : ''}`, data),
   updateAccount: (id, data) => request('PUT', `/accounts/${id}`, data),
   reorderAccounts: (ids) => request('PATCH', '/accounts/order', { ids }),
   deleteAccount: (id) => request('DELETE', `/accounts/${id}`),

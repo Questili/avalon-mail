@@ -35,6 +35,7 @@ import { compareListOrder, isDefaultListOrder, listOrderFor, listSortKey } from 
 import { isThreadedList, listRowKey, uniqueListRows } from '../utils/listRows.js';
 import { isRoleView } from '../utils/roleViews.js';
 import { labelFromQuery, labelQuery } from '../tags/labelQuery.js';
+import { rememberSetupGuide } from '../setup/setupGuide.js';
 
 // Accumulate rapid preference changes and flush at most once per second. The queue itself
 // lives in prefSaveQueue.js so its behaviour is testable without a network or a DOM.
@@ -204,7 +205,7 @@ export const useStore = create((set, get) => ({
       ...(state.user && state.user.id !== user?.id ? {
         messages: [], searchResults: [], searchQuery: '', selectedMessageId: null,
         threadMessages: {}, expandedThreadId: null,
-        accounts: [], accountsReady: false, folders: {},
+        accounts: [], setupGuideOpen: false, accountsReady: false, folders: {},
         notifications: [], backfillProgress: {},
         gtdSections: null, categoryCounts: {}, categoryTotals: {}, activeGtdTab: null,
         // Reply-draft lookups and handoffs still in flight stop on the user id, so the
@@ -295,7 +296,7 @@ export const useStore = create((set, get) => ({
         serverUnreadCounts: { total: 0, byAccount: {}, snapshots: {} }, pendingCounts: {},
         isLocked: true,
         messages: [], searchResults: [], searchQuery: '',
-        accounts: [], accountsReady: false,
+        accounts: [], setupGuideOpen: false, accountsReady: false,
         folders: {}, selectedMessageId: null,
         unreadCounts: { total: 0, byAccount: {} },
         snoozedCount: 0,
@@ -911,6 +912,14 @@ export const useStore = create((set, get) => ({
   // menu): { accountId, action: 'focus' | 'signIn' }, consumed by the Accounts tab.
   accountsIntent: null,
   setAccountsIntent: (intent) => set({ accountsIntent: intent }),
+
+  // The guided "add your inboxes" screen (setup/SetupGuide.jsx). Whether it was left open or
+  // closed is kept, so a reload part-way through comes back to it.
+  setupGuideOpen: false,
+  setSetupGuideOpen: (open) => {
+    rememberSetupGuide(get().user?.id, open);
+    set({ setupGuideOpen: open });
+  },
 
   // Contacts view
   showContacts: false,

@@ -36,6 +36,7 @@ import { openScheduledView } from '../utils/scheduledCompose.js';
 import { openSentMessage } from '../utils/openSentMessage.js';
 import { descaleCss } from '../utils/uiScaleCss.js';
 import { prefetchedOr } from '../utils/bootPrefetch.js';
+import { shouldOpenSetupGuide } from '../setup/setupGuide.js';
 
 // Opens the Scheduled view at one message, highlighted (a notification link or a toast's Open).
 function openScheduledMessage(id) {
@@ -47,6 +48,7 @@ const WindowLayer  = lazy(() => import('./WindowLayer.jsx'));
 
 const ComposeModal = lazy(() => import('./ComposeModal.jsx'));
 const AdminPanel   = lazy(() => import('./AdminPanel.jsx'));
+const SetupGuide   = lazy(() => import('../setup/SetupGuide.jsx'));
 const ElectronNotificationBridge = lazy(() => import('./ElectronNotificationBridge.jsx'));
 
 const lazyFallback = (
@@ -69,7 +71,7 @@ export default function MailApp() {
     mobileSidebarOpen, setMobileSidebarOpen, addNotification,
     fontSize, showAppBadge, showFaviconBadge,
     sidebarWidth, setSidebarWidth, setIsSidebarResizing,
-    showContacts, setTodoistConnected,
+    showContacts, setTodoistConnected, setupGuideOpen,
     accounts, rightSidebarWidth, setRightSidebarWidth, isRightSidebarResizing, setIsRightSidebarResizing,
     rightSidebarHidden, toggleRightSidebarHidden,
   } = useStore();
@@ -474,6 +476,8 @@ export default function MailApp() {
         .then(accounts => {
           accountsLoaded = true;
           setAccounts(accounts); // also sets accountsReady:true in the store
+          const { user, setSetupGuideOpen } = useStore.getState();
+          if (shouldOpenSetupGuide(user?.id, accounts)) setSetupGuideOpen(true);
         })
         .catch(err => {
           console.error(err);
@@ -861,6 +865,8 @@ export default function MailApp() {
       addNotification({ type: 'error', title: t('admin.ssoError.title'), body: oidcError });
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (setupGuideOpen) return <Suspense fallback={lazyFallback}><SetupGuide /></Suspense>;
 
   return (
     <div style={{

@@ -14,6 +14,8 @@ it changes.
 - AI is hidden. `AI_SHOWN` in `frontend/src/utils/features.js` brings back every AI control.
 - Labels work across all inboxes (`backend/src/services/tags/labels.js`). On Gmail a label is Gmail's
   own; on every other server it is a MailFlow tag. The two are joined by name.
+- New users get a guided "add your inboxes" screen (`frontend/src/setup`) with Turbify business mail
+  built in, and a guide to send them, `frontend/public/guide.html`.
 - Google sign-in uses the old Avalon app's client, from `GOOGLE_*` in the server's `.env`. Its callback,
   `https://mail.avalonflow.com/oauth/google/callback`, has to be listed on that client in Google Cloud.
 

@@ -7,7 +7,7 @@ import { detectProvider } from '../utils/providerDetect.js';
 // presets; anything else to the IMAP form.
 //
 // status: GET /api/integrations/status's microsoft entry (null while loading).
-// onChoose(choice, email): choice is microsoftPersonal | microsoftWork | gmail | yahoo | icloud | other.
+// onChoose(choice, email): choice is microsoftPersonal | microsoftWork | gmail | turbify | yahoo | icloud | other.
 export function microsoftAvailability(status) {
   return {
     personal: !!status?.personalAccounts,
@@ -47,6 +47,7 @@ export default function AddAccountChooser({ status, googleStatus, isAdmin, onCho
     { id: 'microsoftWork', name: t('addAccount.tile.work'), sub: t('addAccount.tile.workSub'), icon: <MicrosoftLogo />,
       disabled: !loading && !available.work, reason: t('addAccount.workOff') },
     { id: 'gmail', name: t('addAccount.tile.gmail'), sub: googleStatus?.signIn ? t('addAccount.tile.gmailSignIn') : t('addAccount.tile.gmailSub'), icon: <MailIcon color="#ea4335" /> },
+    { id: 'turbify', name: 'Turbify business mail', sub: t('addAccount.tile.yahooSub'), icon: <MailIcon color="#0f766e" /> },
     { id: 'yahoo', name: t('addAccount.tile.yahoo'), sub: t('addAccount.tile.yahooSub'), icon: <MailIcon color="#6001d2" /> },
     { id: 'icloud', name: t('addAccount.tile.icloud'), sub: t('addAccount.tile.icloudSub'), icon: <MailIcon color="#3693f3" /> },
     { id: 'other', name: t('addAccount.tile.other'), sub: t('addAccount.tile.otherSub'), icon: <ServerIcon /> },

@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SignInResult } from './MicrosoftDeviceCode.jsx';
+import { Steps } from '../setup/parts.jsx';
 
 // "Sign in with Google" inside Add account: Google's own page opens in a new tab, and the
 // outcome comes back once the server has waited for the mailbox's first connection, as for
-// Microsoft. onDone after the outcome; onCancel to go back.
-export default function GoogleSignIn({ onSignedIn, onDone, onCancel }) {
+// Microsoft. onDone after the outcome; onCancel to go back. embedded: under a heading of the
+// caller's.
+export default function GoogleSignIn({ onSignedIn, onDone, onCancel, embedded = false }) {
   const { t } = useTranslation();
   const [state, setState] = useState(null); // null | 'waiting' | { result } | { error }
 
@@ -41,7 +43,20 @@ export default function GoogleSignIn({ onSignedIn, onDone, onCancel }) {
 
   return (
     <div>
-      <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 14 }}>{t('googleSignIn.title')}</div>
+      {!embedded && <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 14 }}>{t('googleSignIn.title')}</div>}
+      {!state?.result && (
+        <Steps>
+          <li>
+            Choose the button below, then pick the Gmail address you want to add.
+          </li>
+          <li>
+            If Google says it hasn’t verified this app, choose Advanced, then the link that starts with “Go to”.
+          </li>
+          <li>
+            Choose Continue so MailFlow can show and send your email. If there’s a tick box for Gmail, tick it.
+          </li>
+        </Steps>
+      )}
       <div data-google-sign-in style={{ padding: 14, borderRadius: 8, background: 'var(--bg-elevated)', border: '1px solid var(--border)' }}>
         {state?.result ? (
           <SignInResult provider="google" result={state.result} onSignedIn={onSignedIn} onDone={onDone} onSignInAgain={() => setState(null)} />

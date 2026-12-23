@@ -4,11 +4,14 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vites
 const row = vi.hoisted(() => ({ sync_error: null, sync_error_code: null }));
 const engine = vi.hoisted(() => ({
   clearConnectCooldown: vi.fn(), connectAccount: vi.fn(), isConnected: vi.fn(() => false),
+  disconnectAccount: vi.fn(async () => {}),
   forgetAccountError: vi.fn(async () => { row.sync_error = null; row.sync_error_code = null; }),
 }));
 vi.mock('../services/db.js', () => ({ query: vi.fn() }));
 vi.mock('../middleware/auth.js', () => ({ requireAuth: (req, _res, next) => { req.session = { userId: 'u1' }; next(); } }));
 vi.mock('../index.js', () => ({ imapManager: engine }));
+vi.mock('../services/encryption.js', () => ({ encrypt: v => v }));
+vi.mock('../services/hostValidation.js', () => ({ validateHost: async () => null }));
 
 import 'express-async-errors';
 import express from 'express';
@@ -72,5 +75,59 @@ describe('POST /api/accounts/:id/reconnect', () => {
   it('with wait, reports a connection that worked', async () => {
     engine.connectAccount.mockResolvedValue(true);
     expect(await reconnect('?wait=1')).toEqual({ ok: true, connection: 'connected' });
+  });
+});
+
+// The guided setup adds an inbox and says whether it works: a refused one must not stay behind.
+describe('POST /api/accounts?wait=1', () => {
+  let server;
+  let base;
+  let deleted;
+  beforeAll(async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api/accounts', accountRoutes);
+    await new Promise(resolve => { server = app.listen(0, resolve); });
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+  afterAll(() => new Promise(resolve => server.close(resolve)));
+  beforeEach(() => {
+    deleted = [];
+    engine.connectAccount.mockReset();
+    engine.disconnectAccount.mockClear();
+    query.mockReset().mockImplementation(async (sql, params) => {
+      if (/INSERT INTO email_accounts/.test(sql)) return { rows: [{ id: ID, user_id: 'u1', email_address: 'sales@shop.test' }] };
+      if (/SELECT sync_error, sync_error_code/.test(sql)) return { rows: [{ sync_error: 'Invalid credentials', sync_error_code: 'auth_failed' }] };
+      if (/DELETE FROM email_accounts/.test(sql)) deleted.push(params[0]);
+      return { rows: [] };
+    });
+  });
+
+  const add = (qs) => fetch(`${base}/api/accounts${qs}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'Sales', email_address: 'sales@shop.test', imap_host: 'imap.mail.yahoo.com', auth_user: 'sales@shop.test', auth_pass: 'x' }),
+  });
+
+  it('keeps an account that connected', async () => {
+    engine.connectAccount.mockResolvedValue(true);
+    const res = await add('?wait=1');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ id: ID, connection: 'connected' });
+    expect(deleted).toEqual([]);
+  });
+
+  it('removes a refused account and says why', async () => {
+    engine.connectAccount.mockResolvedValue(false);
+    const res = await add('?wait=1');
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({ error: 'Invalid credentials', code: 'auth_failed' });
+    expect(deleted).toEqual([ID]);
+    expect(engine.disconnectAccount).toHaveBeenCalledWith(ID);
+  });
+
+  it('without wait, keeps the account however the connection goes', async () => {
+    engine.connectAccount.mockResolvedValue(false);
+    expect((await add('')).status).toBe(200);
+    expect(deleted).toEqual([]);
   });
 });

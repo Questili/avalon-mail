@@ -154,6 +154,16 @@ router.get('/', async (req, res) => {
   res.json(enriched);
 });
 
+// Delete from DB first (cascades to messages and folders immediately).
+// Disconnect IMAP afterward — fire-and-forget so a slow server logout
+// doesn't block the response.
+async function removeAccount(id) {
+  await query('DELETE FROM email_accounts WHERE id = $1', [id]);
+  imapManager.disconnectAccount(id).catch(err =>
+    console.error(`Disconnect error after delete for ${id}:`, err.message)
+  );
+}
+
 router.post('/', async (req, res) => {
   const {
     name, sender_name = null, email_address, color = '#6366f1', icon = null, protocol = 'imap',
@@ -209,8 +219,18 @@ router.post('/', async (req, res) => {
     const account = result.rows[0];
 
     // Immediately try to connect — needs full credentials from DB row
-    if (protocol === 'imap') {
-      imapManager.connectAccount(account).catch(console.error);
+    const connecting = protocol === 'imap'
+      ? imapManager.connectAccount(account).catch((err) => { console.error(err); return false; })
+      : null;
+    // ?wait=1 answers with how the first connection went. An account the server refused is
+    // removed again, so correcting the password adds one account rather than a second one.
+    if (req.query.wait && connecting) {
+      const report = await reportConnect(connecting, account.id, { isConnected: () => !!imapManager.isConnected?.(account.id) });
+      if (report.connection === 'failed') {
+        await removeAccount(account.id);
+        return res.status(422).json({ error: report.error, code: report.code });
+      }
+      return res.json({ ...safeAccount(account), connection: report.connection });
     }
 
     res.json(safeAccount(account));
@@ -450,13 +470,7 @@ router.delete('/:id', async (req, res) => {
     const { id } = req.params;
     if (!(await findOwnedAccount(req.session.userId, id, { columns: 'id' }))) return res.status(404).json({ error: 'Account not found' });
 
-    // Delete from DB first (cascades to messages and folders immediately).
-    // Disconnect IMAP afterward — fire-and-forget so a slow server logout
-    // doesn't block the response.
-    await query('DELETE FROM email_accounts WHERE id = $1', [id]);
-    imapManager.disconnectAccount(id).catch(err =>
-      console.error(`Disconnect error after delete for ${id}:`, err.message)
-    );
+    await removeAccount(id);
     res.json({ ok: true });
   } catch (err) {
     console.error('Account delete error:', err);

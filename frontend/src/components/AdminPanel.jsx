@@ -46,6 +46,7 @@ import SignInAgainDialog from './SignInAgainDialog.jsx';
 import AddAccountChooser from './AddAccountChooser.jsx';
 import MicrosoftSignIn from './MicrosoftSignIn.jsx';
 import GoogleSignIn from './GoogleSignIn.jsx';
+import TurbifySignIn from '../setup/TurbifySignIn.jsx';
 import { describeAccountError } from '../utils/accountErrors.js';
 import { detectProvider } from '../utils/providerDetect.js';
 import { formatRelativeTime, daysSince } from '../utils/relativeTime.js';
@@ -821,6 +822,7 @@ function AccountsTab() {
     // Gmail signs in on Google's page when the instance's Google client is set up; otherwise
     // it is the app-password form.
     else if (choice === 'gmail' && googleStatus?.signIn) setAddStep({ step: 'google' });
+    else if (choice === 'turbify') setAddStep({ step: 'turbify', email });
     else setAddStep({ step: 'form', preset: choice === 'other' ? null : choice, email });
   };
   const reloadAccounts = () => api.getAccounts().then(setAccounts).catch(console.error);
@@ -1067,6 +1069,14 @@ function AccountsTab() {
         )}
         {addStep.step === 'google' && (
           <GoogleSignIn onSignedIn={reloadAccounts} onDone={() => { reloadAccounts(); toList(); }} onCancel={toChooser} />
+        )}
+        {addStep.step === 'turbify' && (
+          <>
+            <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 14 }}>
+              Add a Turbify inbox
+            </div>
+            <TurbifySignIn email={addStep.email} onDone={() => { reloadAccounts(); toList(); }} onCancel={toChooser} />
+          </>
         )}
         {addStep.step === 'form' && (
           <>

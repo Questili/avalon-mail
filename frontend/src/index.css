@@ -845,3 +845,5 @@ body, #root {
 }
 .nav-label:hover { background: var(--bg-tertiary); color: var(--text-primary); }
 .nav-label-active, .nav-label-active:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+.setup-provider:hover { background: var(--bg-hover) !important; }

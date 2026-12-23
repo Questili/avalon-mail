@@ -235,7 +235,7 @@ describe('MailApp: a cold launch', () => {
     const flush = () => React.act(async () => { for (let i = 0; i < 5; i++) await new Promise(r => queueMicrotask(r)); });
     await flush();
     assert.ok(!text().includes('CONTACTS_PAGE'), 'not mounted on launch');
-    await React.act(async () => { useStore.setState({ showContacts: true }); });
+    await React.act(async () => { useStore.setState({ showContacts: true, setupGuideOpen: false }); });
     await flush();
     assert.ok(text().includes('CONTACTS_PAGE'), 'mounted when opened');
     await React.act(async () => { useStore.setState({ showContacts: false }); });

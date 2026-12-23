@@ -402,20 +402,17 @@ describe('empty states open the same chooser', () => {
     assert.ok(text().includes('addAccount.title'));
   });
 
-  test('the empty inbox has an Add account button that opens Settings at the chooser', async () => {
+  test('the empty inbox has an Add account button that opens the guided setup', async () => {
     if (root) await act(async () => root.unmount());
     api.getMessages = async () => ({ messages: [], total: 0 });
-    useStore.setState({ accounts: [], accountsReady: true, showAdmin: false, accountsIntent: null, adminTab: 'appearance' });
+    useStore.setState({ accounts: [], accountsReady: true, showAdmin: false, setupGuideOpen: false });
     await act(async () => {
       root = createRoot(doc.getElementById('root'));
       root.render(React.createElement(MessageList));
     });
     await act(async () => {});
     await click(byText('button', 'admin.accounts.addButton'));
-    const s = useStore.getState();
-    assert.deepEqual(s.accountsIntent, { action: 'add' });
-    assert.equal(s.adminTab, 'accounts');
-    assert.equal(s.showAdmin, true);
+    assert.equal(useStore.getState().setupGuideOpen, true);
   });
 });
 

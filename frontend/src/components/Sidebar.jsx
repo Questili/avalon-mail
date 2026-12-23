@@ -958,7 +958,7 @@ export default function Sidebar() {
             fontSize: 20, fontWeight: 600, letterSpacing: '-0.02em', lineHeight: 1.35, color: 'var(--text-primary)',
             overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textTransform: user?.displayName ? 'none' : 'capitalize',
           }}>
-            {user?.displayName || user?.username}
+            {user?.displayName || user?.username?.split('@')[0]}
           </div>
           <div style={{ marginTop: 6, fontSize: 11, fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--text-tertiary)' }}>
             {new Date().toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}

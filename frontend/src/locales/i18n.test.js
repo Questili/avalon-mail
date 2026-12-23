@@ -682,6 +682,7 @@ const LOCALE_SPECIFIC_KEYS = new Set(
 const DYNAMIC_KEYS = new Set([
   // MailFlow's controls that Avalon Flow's layout leaves out; kept so its locale files merge cleanly.
   'messageList.messagesPerPage',
+  'login.inviteEmail',
   'sidebar.allInboxes',
   'sidebar.unifiedViews',
   'tags.header.hide',
@@ -759,6 +760,10 @@ const HARDCODED_OK = new Set([
   'MailFlow',
   'Commands', 'Labels', 'Manage labels', 'New label', 'Label name', 'Find or create a label',
   'No labels yet', 'No email here yet', 'No labels yet. Type a name to create one.',
+  // The guided setup, English only as well; the first four are Turbify's own button names.
+  'Security &amp; Privacy', 'Manage App Passwords', 'Other', 'Generate',
+  'Back', 'Cancel', 'Add another inbox', 'Open my mail', 'Skip for now', 'Setup guide',
+  'Turbify email address', 'App password', 'Your name, as people see it on your emails',
   // CSS/DOM placeholder for a variable-name input field — not a sentence
   'value',
   // Tooltip label for a rich-text editor colour input — purely visual affordance,

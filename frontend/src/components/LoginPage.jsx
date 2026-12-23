@@ -49,6 +49,7 @@ export default function LoginPage() {
         .then(data => {
           setInviteToken(token);
           setInviteEmail(data.email);
+          setUsername(u => u || data.email);
           setMode('register');
           window.history.replaceState({}, '', '/register?invite=' + token);
         })
@@ -862,8 +863,8 @@ export default function LoginPage() {
             {mode === 'login' ? t('login.signIn') : t('login.createAccount')}
           </h2>
           {mode === 'register' && inviteEmail && (
-            <p style={{ margin: '0 0 20px', fontSize: 13, color: 'var(--text-tertiary)' }}>
-              {t('login.inviteEmail')} <span style={{ color: 'var(--text-secondary)' }}>{inviteEmail}</span>
+            <p style={{ margin: '0 0 20px', fontSize: 13, lineHeight: 1.5, color: 'var(--text-tertiary)' }}>
+              Choose a password to get started. You’ll add your inboxes next.
             </p>
           )}
           {mode === 'register' && !inviteEmail && (
@@ -888,9 +889,11 @@ export default function LoginPage() {
               </label>
               <input
                 type="text"
+                autoComplete="username"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
-                autoFocus
+                autoFocus={mode === 'login'}
+                aria-describedby={mode === 'register' ? 'register-username-hint' : undefined}
                 style={{
                   width: '100%', padding: '10px 14px',
                   background: 'var(--bg-tertiary)', border: '1px solid var(--border)',
@@ -900,6 +903,11 @@ export default function LoginPage() {
                 onFocus={e => e.target.style.borderColor = 'var(--accent)'}
                 onBlur={e => e.target.style.borderColor = 'var(--border)'}
               />
+              {mode === 'register' && (
+                <div id="register-username-hint" style={{ fontSize: 12, color: 'var(--text-tertiary)', paddingTop: 6 }}>
+                  You’ll sign in with this. Your email address is fine.
+                </div>
+              )}
             </div>
 
             <div>
@@ -907,6 +915,9 @@ export default function LoginPage() {
                 {t('login.password')}
               </label>
               <PasswordInput
+                key={mode}
+                autoFocus={mode === 'register'}
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 style={{
@@ -918,6 +929,11 @@ export default function LoginPage() {
                 onFocus={e => e.target.style.borderColor = 'var(--accent)'}
                 onBlur={e => e.target.style.borderColor = 'var(--border)'}
               />
+              {mode === 'register' && (
+                <div style={{ fontSize: 12, color: 'var(--text-tertiary)', paddingTop: 6 }}>
+                  At least 8 characters.
+                </div>
+              )}
               {mode === 'login' && !internalAuthDisabled && (
                 <button
                   type="button"
