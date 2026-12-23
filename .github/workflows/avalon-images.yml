@@ -5,39 +5,31 @@ on:
     tags: ['avalon-v*']
 
 permissions:
-  contents: read
-  packages: write
+  contents: write
 
 jobs:
   images:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        part: [backend, frontend]
     steps:
       - uses: actions/checkout@v6
       - run: node avalon/brand.mjs "$RUNNER_TEMP/avalon"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Read the version
-        id: version
-        run: echo "tag=${GITHUB_REF_NAME#avalon-v}" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
-        with:
-          context: ${{ runner.temp }}/avalon
-          file: ${{ runner.temp }}/avalon/${{ matrix.part }}/Dockerfile
-          platforms: linux/amd64
-          push: true
-          provenance: false
-          tags: ghcr.io/questili/avalon-mail-${{ matrix.part }}:${{ steps.version.outputs.tag }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/Questili/avalon-mail
-            org.opencontainers.image.licenses=AGPL-3.0
-          build-args: |
-            BUILD_SHA=${{ github.sha }}
-            VITE_BUILD_SHA=${{ github.sha }}
-            APP_VERSION=${{ steps.version.outputs.tag }}
+      - name: Build
+        run: |
+          version="${GITHUB_REF_NAME#avalon-v}"
+          cd "$RUNNER_TEMP/avalon"
+          for part in backend frontend; do
+            docker build -f "$part/Dockerfile" -t "avalon-mail-$part:$version" \
+              --build-arg BUILD_SHA="$GITHUB_SHA" \
+              --build-arg VITE_BUILD_SHA="$GITHUB_SHA" \
+              --build-arg APP_VERSION="$version" .
+          done
+          docker save "avalon-mail-backend:$version" "avalon-mail-frontend:$version" | gzip > "$RUNNER_TEMP/images.tar.gz"
+          cp docker-compose.ghcr.yml "$RUNNER_TEMP/docker-compose.yml"
+      # Release files rather than GHCR: they are public with the repository, so servers need no login.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Avalon Flow ${GITHUB_REF_NAME#avalon-v}" \
+            --notes "Built from this tag. Based on MailFlow, AGPL-3.0." \
+            "$RUNNER_TEMP/images.tar.gz" "$RUNNER_TEMP/docker-compose.yml" avalon/deploy/docker-compose.override.yml

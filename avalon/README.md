@@ -19,18 +19,16 @@ git tag avalon-v4.9.0-1 && git push origin avalon avalon-v4.9.0-1
 When the "Avalon Flow images" workflow is done, on the server:
 
 ```bash
-cd /opt/avalon-mail
-sudo ./backup.sh
-sudo sed -i 's/^AVALON_VERSION=.*/AVALON_VERSION=4.9.0-1/' .env
-sudo docker compose pull && sudo docker compose up -d
+cd /opt/avalon-mail && sudo ./update.sh 4.9.0-1
 ```
 
-Compare `docker-compose.ghcr.yml` with the server's `docker-compose.yml` on each update.
+It backs up the database first. MailFlow migrates the database on start, so going back to an older
+version means restoring that backup too.
 
 ## Server files
 
-`/opt/avalon-mail` holds MailFlow's `docker-compose.ghcr.yml` as `docker-compose.yml`, plus
-`docker-compose.override.yml` and `backup.sh` from `avalon/deploy`, and `.env`. Losing
+`/opt/avalon-mail` holds the two compose files from the release, `backup.sh` and `update.sh` from
+`avalon/deploy`, and `.env`. Losing
 `ENCRYPTION_KEY` from `.env` makes every saved mailbox password unreadable.
 
 ## Restore a backup
