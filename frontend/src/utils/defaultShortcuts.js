@@ -205,7 +205,7 @@ export function resolveShortcutAction(event, userOverrides = {}) {
 
 const GENERAL_ACTION_TEXT = {
   toggleLeftSidebar: ['Toggle left sidebar', 'Hide or show the left sidebar'],
-  openLabelPicker: ['Open label picker', 'Copy the selected message to a folder'],
+  openLabelPicker: ['Label', 'Add or remove labels on the selected message'],
   replyAllFromSelection: ['Reply all from selection', 'Reply all to the selected message'],
   markUnread: ['Mark unread', 'Mark the selected message unread'],
   unsubscribe: ['Unsubscribe', 'Unsubscribe from the selected mailing list'],

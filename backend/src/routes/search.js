@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { query } from '../services/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { resolveAccountScope } from '../services/unifiedInbox.js';
+import { providerProfile } from '../services/providers.js';
 import { gmailServerMatches } from '../services/gmailServerSearch.js';
 
 const router = Router();
@@ -37,7 +38,7 @@ function searchLimiter(req, res, next) {
 }
 
 // Parses a raw search string into structured operator filters and free-text
-// terms. Supports from: to: subject: has: is: after: before: in:, quoted values
+// terms. Supports from: to: subject: has: is: after: before: in: label:, quoted values
 // with escaped quotes and backslashes (from:"John \"Jr.\" Smith"), and a leading
 // '-' that negates either an operator (-from:smith) or a bare word (-invoice).
 // Filters are a list (not a map) so repeated/negated operators like `from:a -from:b`
@@ -48,7 +49,7 @@ export function parseSearchQuery(raw) {
 
   // The leading (-?) captures optional negation. \b sits between an optional '-'
   // and the operator name, so both `from:` and `-from:` match.
-  const opPattern = /(-?)\b(from|to|subject|has|is|after|before|in):(?:"((?:\\.|[^"\\])*)"|([\S]+))/gi;
+  const opPattern = /(-?)\b(from|to|subject|has|is|after|before|in|label):(?:"((?:\\.|[^"\\])*)"|([\S]+))/gi;
   const remaining = raw.replace(opPattern, (_, neg, key, quoted, unquoted) => {
     const k = key.toLowerCase();
     const value = quoted !== undefined ? quoted.replace(/\\(["\\])/g, '$1') : (unquoted || '');
@@ -85,6 +86,9 @@ export function resolveSearchFolderScope(filters, folderParam = '') {
     else { folderScope = f.value; folderFuzzy = true; }
   }
 
+  // A label spans folders, so it is looked up everywhere unless in: narrows it.
+  if (folderScope === undefined && filters.some(f => f.key === 'label' && !f.negate)) folderScope = null;
+
   if (folderScope === undefined) {
     folderScope = (folderParam || '').trim() || null;
     folderFuzzy = false;
@@ -107,6 +111,20 @@ export function trashFolderExclusionCondition() {
                OR lower(f.name) LIKE '%trash%'
                OR lower(f.name) LIKE '%deleted%')
       )`;
+}
+
+// label:<name>: a label of this app (message_tags), or on Gmail a copy in the label's folder. Across all
+// folders the copy itself is the match, so a message is listed once; within one folder, or when
+// excluding, any row of a message that has such a copy counts.
+export function labelCondition(nameIdx, gmailIdx, { folderScope = null, negate = false } = {}) {
+  const gmail = folderScope === null && !negate
+    ? `lower(m.folder) = $${nameIdx}`
+    : `EXISTS (SELECT 1 FROM messages c WHERE c.account_id = m.account_id AND c.is_deleted = false
+            AND lower(c.folder) = $${nameIdx} AND (c.id = m.id OR c.message_id = NULLIF(m.message_id, '')))`;
+  return `((m.account_id = ANY($${gmailIdx}::uuid[]) AND ${gmail})
+        OR EXISTS (SELECT 1 FROM message_tags mt JOIN tag_definitions d ON d.id = mt.tag_id
+            WHERE mt.account_id = m.account_id AND mt.email_key = tag_email_key(m.message_id, m.id)
+              AND d.user_id = a.user_id AND lower(d.name) = $${nameIdx}))`;
 }
 
 // Postgres refuses to build a tsvector larger than ~1MB of packed lexemes
@@ -151,6 +169,7 @@ router.get('/', searchLimiter, async (req, res) => {
   const { accountIds: targetIds } = resolveAccountScope(accountsResult.rows, accountId);
   if (!targetIds.length) return res.json({ messages: [] });
 
+  const gmailIds = accountsResult.rows.filter(account => providerProfile(account)?.labelStore).map(account => account.id);
   const cap = Math.max(1, Math.min(parseInt(limit) || 50, 200));
   const { filters, terms } = parseSearchQuery(trimmed);
 
@@ -187,6 +206,10 @@ router.get('/', searchLimiter, async (req, res) => {
       params.push(`%${f.value}%`);
       cond = `(m.to_addresses::text ILIKE $${p} OR m.cc_addresses::text ILIKE $${p})`;
       p++;
+    } else if (f.key === 'label') {
+      cond = labelCondition(p, p + 1, { folderScope: resolveSearchFolderScope(filters, req.query.folder || '').folderScope, negate: f.negate });
+      params.push(f.value, gmailIds);
+      p += 2;
     } else if (f.key === 'has') {
       if (f.value === 'attachment' || f.value === 'attachments') cond = `m.has_attachments = true`;
     } else if (f.key === 'is') {

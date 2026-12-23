@@ -1,10 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStore } from '../store/index.js';
 import { useMobile } from '../hooks/useMobile.js';
 import { THEMES } from '../themes.js';
 import { api } from '../utils/api.js';
-import { labelPickerOptions, pickerNavigationDirection, executeLabelChoice } from '../utils/labelPicker.js';
 import { matchesPaletteQuery, paletteFolders } from '../utils/paletteFolders.js';
 
 // At most this many folders are listed for a query, after the actions it matches.
@@ -68,33 +67,22 @@ function buildActions({ t, openCompose, setSelectedAccount, setShowAdmin, setAdm
   return actions;
 }
 
-export default function CommandPalette({ open, onClose, labelPickerMessage = null }) {
+export default function CommandPalette({ open, onClose }) {
   const { t } = useTranslation();
   const isMobile = useMobile();
   const { openCompose, setSelectedAccount, setShowAdmin, setAdminTab, theme, setTheme,
-    accounts, folders, setFolders, addNotification } = useStore();
+    accounts, folders, setFolders } = useStore();
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const [listScrolled, setListScrolled] = useState(false);
   const inputRef = useRef(null);
   const listRef = useRef(null);
-  const busyRef = useRef(false);
 
-  const pickerAccount = accounts.find(account => account.id === labelPickerMessage?.account_id);
-  const actions = labelPickerMessage
-    ? labelPickerOptions(folders[labelPickerMessage.account_id], pickerAccount, labelPickerMessage.folder)
-      .map(choice => ({
-        id: `label:${choice.path}`,
-        label: t('commandPalette.labelPicker.copyTo', { folder: choice.label, defaultValue: 'Copy to {{folder}}' }),
-        icon: <span style={{ width: 15, textAlign: 'center' }}>◇</span>,
-        run: () => executeLabelChoice(labelPickerMessage, choice,
-          { getThread: api.getThread, copyMessage: api.copyMessage }),
-      }))
-    : buildActions({ t, openCompose, setSelectedAccount, setShowAdmin, setAdminTab, theme, setTheme, accounts });
+  const actions = buildActions({ t, openCompose, setSelectedAccount, setShowAdmin, setAdminTab, theme, setTheme, accounts });
 
   // Folders are listed once something is typed (#842). Each account's INBOX already has its own
   // entry above.
-  const folderActions = !labelPickerMessage && query.trim()
+  const folderActions = query.trim()
     ? paletteFolders(accounts, folders, t)
       .filter(f => f.path.toUpperCase() !== 'INBOX' && matchesPaletteQuery(f.search, query))
       .slice(0, MAX_FOLDER_RESULTS)
@@ -113,7 +101,7 @@ export default function CommandPalette({ open, onClose, labelPickerMessage = nul
 
   // The sidebar loads an account's folders only once it is expanded; the palette needs them all.
   useEffect(() => {
-    if (!open || labelPickerMessage) return;
+    if (!open) return;
     for (const account of accounts) {
       if (!folders[account.id]) api.getFolders(account.id).then(f => setFolders(account.id, f)).catch(() => {});
     }
@@ -129,22 +117,10 @@ export default function CommandPalette({ open, onClose, labelPickerMessage = nul
 
   useEffect(() => { setActiveIdx(0); }, [query]);
 
-  const runAction = useCallback(async (action) => {
-    if (busyRef.current) return;
-    busyRef.current = true;
-    try {
-      await action.run();
-      onClose();
-    } catch (error) {
-      addNotification({ title: t('commandPalette.labelPicker.error', { defaultValue: 'Could not label message' }), body: error.message });
-    } finally {
-      busyRef.current = false;
-    }
-  }, [onClose, addNotification, t]);
+  const runAction = (action) => { action.run(); onClose(); };
 
   const handleKeyDown = (e) => {
-    const direction = labelPickerMessage ? pickerNavigationDirection(e) :
-      e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    const direction = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (direction > 0) {
       e.preventDefault();
       e.stopPropagation();
@@ -205,7 +181,7 @@ export default function CommandPalette({ open, onClose, labelPickerMessage = nul
             value={query}
             onChange={e => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={labelPickerMessage ? t('commandPalette.labelPicker.placeholder', { defaultValue: 'Copy or label selected message…' }) : t('commandPalette.placeholder')}
+            placeholder={t('commandPalette.placeholder')}
             style={{
               flex: 1, background: 'none', border: 'none', outline: 'none',
               color: 'var(--text-primary)', fontSize: 15,

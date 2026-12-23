@@ -96,10 +96,18 @@ describe('parseSearchQuery', () => {
     expect(parseSearchQuery('    ')).toEqual({ filters: [], terms: [] });
   });
 
+  it('looks a label up in every folder unless in: narrows it', () => {
+    const scope = (q) => resolveSearchFolderScope(parseSearchQuery(q).filters, 'INBOX').folderScope;
+    expect(parseSearchQuery('label:"Work/Big Clients"').filters).toEqual([{ key: 'label', value: 'work/big clients', negate: false }]);
+    expect(scope('label:work')).toBeNull();
+    expect(scope('label:work in:sent')).toBe('sent');
+    expect(scope('invoice -label:work')).toBe('INBOX');
+  });
+
   it('does not treat unknown prefixes as operators', () => {
-    const { filters, terms } = parseSearchQuery('label:work');
+    const { filters, terms } = parseSearchQuery('colour:work');
     expect(filters).toEqual([]);
-    expect(terms).toEqual([{ value: 'label:work', negate: false }]);
+    expect(terms).toEqual([{ value: 'colour:work', negate: false }]);
   });
 
   it('handles all supported operator keys', () => {

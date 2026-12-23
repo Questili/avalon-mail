@@ -60,6 +60,8 @@ import { PluginSlot } from '../plugins/PluginSlot.jsx';
 import SpamExplainModal from './SpamExplainModal.jsx';
 import { shortcutBus } from '../utils/shortcutBus.js';
 import { RowTagPills } from '../tags/TagPills.jsx';
+import { LabelIcon, LabelPopover } from '../tags/LabelPicker.jsx';
+import { labelFromQuery } from '../tags/labelQuery.js';
 import { createLatestRequest } from '../utils/latestRequest.js';
 import { refreshListWindow, createTrailingRefresh, hasMoreRows, fetchListWindow, fetchPageOrLast } from '../utils/listRefresh.js';
 import { applyReadGuard as guardReads, clearReadGuard, failMarkRead, setPending, settleMarkRead } from '../utils/pendingReads.js';
@@ -162,11 +164,11 @@ export default function MessageList() {
 // Whether the query names its own folder scope. The server's search route lets an in: operator
 // (in:sent, in:all) win over the folder param, so a note naming the open folder would mislead
 // then. The operator pattern is the route's own.
-const SEARCH_OPERATOR_PATTERN = /(-?)\b(from|to|subject|has|is|after|before|in):("([^"]*)"|(\S+))/gi;
+const SEARCH_OPERATOR_PATTERN = /(-?)\b(from|to|subject|has|is|after|before|in|label):("([^"]*)"|(\S+))/gi;
 function queryNamesSearchFolder(query) {
   for (const match of String(query || '').matchAll(SEARCH_OPERATOR_PATTERN)) {
     const value = (match[4] !== undefined ? match[4] : match[5] || '').trim();
-    if (match[2].toLowerCase() === 'in' && value) return true;
+    if ((match[2].toLowerCase() === 'in' || (match[2].toLowerCase() === 'label' && !match[1])) && value) return true;
   }
   return false;
 }
@@ -330,6 +332,7 @@ function MailboxList() {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [selectionModeActive, setSelectionModeActive] = useState(false);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
+  const [labelAnchor, setLabelAnchor] = useState(null);
   // The selection bar's More menu (mark as spam / not spam).
   const [showBulkMore, setShowBulkMore] = useState(false);
   const bulkMoreRef = useRef(null);
@@ -2987,10 +2990,11 @@ function MailboxList() {
   const folderLabel = folderRole(selectedFolderCounts || { path: selectedFolder }, selectedAccount?.folder_mappings)
     ? folderDisplayNameForPath(selectedFolder, t, selectedAccount?.folder_mappings, folders[selectedAccountId])
     : selectedFolder;
-  const label = searchQuery.trim()
+  const openLabel = labelFromQuery(searchQuery);
+  const label = openLabel || (searchQuery.trim()
     ? `Search: "${searchQuery}"`
     : isSnoozedView ? t('sidebar.snoozed') : isRoleViewList ? t(ROLE_VIEW_LABELS[selectedFolder])
-      : isUnified || selectedFolder === 'INBOX' ? t('folders.inbox') : folderLabel;
+      : isUnified || selectedFolder === 'INBOX' ? t('folders.inbox') : folderLabel);
   const sublabel = selectedAccount
     ? [selectedAccount.name, selectedAccount.email_address].filter(Boolean).join(' · ')
     : 'All accounts';
@@ -3371,6 +3375,7 @@ function MailboxList() {
                 { op: 'subject:invoice',  desc: t('messageList.searchHelp.subject') },
                 { op: 'to:john',          desc: t('messageList.searchHelp.to') },
                 { op: 'has:attachment',   desc: t('messageList.searchHelp.hasAttachment') },
+                { op: 'label:invoices',   desc: 'Has a label' },
                 { op: 'is:unread',        desc: t('messageList.searchHelp.isUnread') },
                 { op: 'is:starred',       desc: t('messageList.searchHelp.isStarred') },
                 { op: 'after:2024-01-01', desc: t('messageList.searchHelp.after') },
@@ -3936,7 +3941,7 @@ function MailboxList() {
         {selectionMode && (
           <div style={{
             position: 'sticky', top: 0, zIndex: 10,
-            display: 'flex', alignItems: 'center', gap: 6,
+            display: 'flex', alignItems: 'center', gap: 4,
             height: isMobile ? undefined : 41, padding: isMobile ? '7px 10px' : '0 14px 0 16px', boxSizing: 'border-box',
             background: 'var(--bg-secondary)',
             borderBottom: '1px solid var(--border-subtle)',
@@ -3952,7 +3957,7 @@ function MailboxList() {
               aria-label={selectAllLabel}
               className="row-check"
             />
-            <span style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1, userSelect: 'none' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-secondary)', flex: 1, whiteSpace: 'nowrap', userSelect: 'none' }}>
               {t('messageList.selectedCount', { count: selectedCount })}
             </span>
 
@@ -4010,6 +4015,11 @@ function MailboxList() {
                 <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a1 1 0 011-1h4a1 1 0 011 1v2"/>
               </svg>
             </BulkBtn>
+
+            <BulkBtn title={t('tags.title')} onClick={e => setLabelAnchor(e.currentTarget)}>
+              <LabelIcon size={16} />
+            </BulkBtn>
+            {labelAnchor && <LabelPopover messages={selectedMsgs} anchor={labelAnchor} onClose={() => setLabelAnchor(null)} />}
 
             {/* Move button + folder picker */}
             <div style={{ position: 'relative' }} ref={folderPickerRef}>
@@ -4710,6 +4720,23 @@ function EmptyState({ folderSyncing, searchQuery, searching, searchError, unread
           borderRadius: '50%', animation: 'spin 0.8s linear infinite',
         }} />
         <div style={{ fontSize: 14 }}>{t('common.loading')}</div>
+      </div>
+    );
+  }
+
+  const openLabel = labelFromQuery(searchQuery);
+  if (openLabel && !searchError) {
+    return (
+      <div style={{ padding: '60px 24px', textAlign: 'center' }}>
+        <div style={{
+          width: 48, height: 48, borderRadius: 14, margin: '0 auto 16px',
+          background: 'var(--bg-tertiary)', display: 'flex', alignItems: 'center', justifyContent: 'center',
+          color: 'var(--text-tertiary)',
+        }}>
+          <LabelIcon size={20} />
+        </div>
+        <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--text-primary)', marginBottom: 6 }}>No email here yet</div>
+        <div style={{ fontSize: 13, color: 'var(--text-tertiary)' }}>Email you label “{openLabel}” in any inbox shows up here.</div>
       </div>
     );
   }

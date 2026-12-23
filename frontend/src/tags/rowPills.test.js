@@ -15,7 +15,7 @@ test('every message-list row renderer shows the tag pills', () => {
 // Both screens load the list of tags; each one must reload when the list changes, or a tag created
 // in Settings would not show in the picker until a refresh.
 test('screens that list the tags depend on the definitions revision', () => {
-  for (const file of ['TagPickerList.jsx', 'TagsSettings.jsx']) {
+  for (const file of ['LabelPicker.jsx', 'SidebarLabels.jsx', 'TagsSettings.jsx']) {
     const source = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
     assert.match(source, /useTagDefinitionsRevision\(\)/, `${file} reads the revision`);
   }

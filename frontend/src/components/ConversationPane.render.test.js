@@ -1,3 +1,4 @@
+import '../utils/aiShownForTests.js';
 // Render test for the conversation pane.
 //
 // The behavior that matters, and that a util test cannot show, is that a thread renders one
@@ -886,7 +887,7 @@ describe('conversation pane on a phone', () => {
       assert.equal(buttons[0].parentElement.style.minWidth, '54px', 'the reply split, both halves');
       const threadBar = container.querySelector('[role="group"][aria-label="message.conversationActions"]');
       assert.deepEqual([...threadBar.querySelectorAll('button')].map(b => b.getAttribute('aria-label')), [
-        'message.archive', 'contextMenu.moveToFolder', 'contextMenu.snooze.label',
+        'message.archive', 'contextMenu.moveToFolder', 'tags.title', 'contextMenu.snooze.label',
         'contextMenu.markAsSpam', 'message.printConversation', 'message.delete',
       ]);
       const more = buttons.find(b => b.getAttribute('aria-label') === 'message.more');

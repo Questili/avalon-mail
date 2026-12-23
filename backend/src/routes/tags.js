@@ -3,8 +3,10 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { imapManager } from '../index.js';
 import {
-  listDefinitions, createDefinition, updateDefinition, deleteDefinition, tagsForMessages, setManualTag, copiesOfMessage,
+  listDefinitions, createDefinition, updateDefinition, deleteDefinition, setManualTag, copiesOfMessage,
 } from '../services/tags/store.js';
+import { isReservedLabel, labelsForMessages, listLabels, setLabel } from '../services/tags/labels.js';
+import { findOwnedMessages } from '../services/ownership.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -63,7 +65,34 @@ router.delete('/definitions/:id', async (req, res) => {
 router.get('/messages', async (req, res) => {
   const ids = String(req.query.ids || '').split(',').filter(Boolean);
   if (ids.length > 200 || ids.some((id) => !UUID.test(id))) return bad(res, 'ids must be up to 200 message ids');
-  res.json(await tagsForMessages(req.session.userId, ids));
+  res.json(await labelsForMessages(req.session.userId, ids));
+});
+
+// Every label the user can put on mail: this app's own and Gmail's.
+router.get('/labels', async (req, res) => {
+  res.json(await listLabels(req.session.userId));
+});
+
+// Put one label on up to 200 messages (applied: true), or take it off, whatever inbox each is in.
+router.put('/labels', async (req, res) => {
+  const { ids, applied } = req.body ?? {};
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  if (!Array.isArray(ids) || !ids.length || ids.length > 200 || ids.some((id) => !UUID.test(id))) return bad(res, 'ids must be up to 200 message ids');
+  if (typeof applied !== 'boolean') return bad(res, 'applied (boolean) is required');
+  // eslint-disable-next-line no-control-regex -- control characters are not allowed in a folder name
+  if (!name || name.length > 80 || /[\x00-\x1f\x7f]/.test(name)) return bad(res, 'name is invalid');
+  if (isReservedLabel(name)) return bad(res, `"${name}" is a mailbox name, so it cannot be a label`);
+
+  const { userId } = req.session;
+  const messages = await findOwnedMessages(userId, ids, { columns: 'm.id, m.account_id, m.uid, m.folder, m.message_id', live: true });
+  if (!messages.length) return res.status(404).json({ error: 'Message not found' });
+  const { messageIds, folders, created, failed } = await setLabel(imapManager, userId, messages, name, applied);
+  if (messageIds.length) imapManager.broadcast({ type: 'tags_updated', messageIds }, userId);
+  for (const { accountId, folder } of folders) imapManager.broadcast({ type: 'folder_updated', folder, accountId }, userId);
+  for (const accountId of created) imapManager.broadcast({ type: 'folders_synced', accountId }, userId);
+  if (applied) definitionsChanged(req);
+  if (failed) return res.status(502).json({ error: failed === messages.length ? 'Could not change the label' : `Could not change the label on ${failed} of ${messages.length} emails` });
+  res.json({ ok: true });
 });
 
 // Add (applied: true) or remove (applied: false) a tag on one message, by hand.

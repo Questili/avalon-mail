@@ -684,6 +684,11 @@ const DYNAMIC_KEYS = new Set([
   'messageList.messagesPerPage',
   'sidebar.allInboxes',
   'sidebar.unifiedViews',
+  'tags.header.hide',
+  'tags.header.none',
+  'commandPalette.labelPicker.copyTo',
+  'commandPalette.labelPicker.error',
+  'commandPalette.labelPicker.placeholder',
   // t(`shortcuts.visibleMailbox.${kind}`) — numbered mailbox text shares a template.
   'shortcuts.visibleMailbox.label',
   'shortcuts.visibleMailbox.description',
@@ -752,7 +757,8 @@ const I18N_ATTRS = ['title', 'placeholder', 'aria-label', 'alt'];
 const HARDCODED_OK = new Set([
   // The brand name, and Avalon Flow's own label: it ships in English only.
   'MailFlow',
-  'Commands',
+  'Commands', 'Labels', 'Manage labels', 'New label', 'Label name', 'Find or create a label',
+  'No labels yet', 'No email here yet', 'No labels yet. Type a name to create one.',
   // CSS/DOM placeholder for a variable-name input field — not a sentence
   'value',
   // Tooltip label for a rich-text editor colour input — purely visual affordance,

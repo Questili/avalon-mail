@@ -1,3 +1,4 @@
+import '../utils/aiShownForTests.js';
 // Render test for the admin's AI access controls (#644): the per-user AI switch in the Users list,
 // and "Allow AI for new users" in the AI settings. The server enforces both; what only a render
 // shows is that each control sends the change and reflects it.

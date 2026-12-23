@@ -9,6 +9,14 @@ run `npm test` in `frontend` after merging. The name stays MailFlow in the sourc
 writes the renamed copy that the images are built from, and stops when a release has moved something
 it changes.
 
+## What differs from MailFlow
+
+- AI is hidden. `AI_SHOWN` in `frontend/src/utils/features.js` brings back every AI control.
+- Labels work across all inboxes (`backend/src/services/tags/labels.js`). On Gmail a label is Gmail's
+  own; on every other server it is a MailFlow tag. The two are joined by name.
+- Google sign-in uses the old Avalon app's client, from `GOOGLE_*` in the server's `.env`. Its callback,
+  `https://mail.avalonflow.com/oauth/google/callback`, has to be listed on that client in Google Cloud.
+
 ## Update to a new MailFlow release
 
 ```bash

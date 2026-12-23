@@ -74,6 +74,7 @@ import { holdUndoable, releaseUndoable, UNDO_COMMIT_DELAY_MS } from '../utils/un
 import { spamFolderPaths as spamFolderPathsFor } from '../utils/spamFolders.js';
 import { descaleCss } from '../utils/uiScaleCss.js';
 import { HeaderTags } from '../tags/TagPills.jsx';
+import { LabelIcon, LabelPopover } from '../tags/LabelPicker.jsx';
 
 function linkifyText(text) {
   const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -234,6 +235,7 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
   const [showHeaderModal, setShowHeaderModal] = useState(false);
   const [resolvedSubject, setResolvedSubject] = useState(null);
   const [showMovePicker, setShowMovePicker] = useState(false);
+  const [labelAnchor, setLabelAnchor] = useState(null);
   const [movePickerFolders, setMovePickerFolders] = useState([]);
   const [movePickerLoading, setMovePickerLoading] = useState(false);
   const [moveSearch, setMoveSearch] = useState('');
@@ -1613,6 +1615,11 @@ export default function MessagePane({ windowMessageId = null, onWindowClose = nu
             </div>
           </>)}
         </div>
+
+        <ActionBtn onClick={e => setLabelAnchor(e.currentTarget)} label={t('tags.title')} touch={isMobile} popup expanded={Boolean(labelAnchor)}>
+          <LabelIcon />
+        </ActionBtn>
+        {labelAnchor && <LabelPopover messages={[{ id: message.id, account_id: message.account_id }]} anchor={labelAnchor} onClose={() => setLabelAnchor(null)} />}
 
         <div style={{ flex: 1 }} />
 

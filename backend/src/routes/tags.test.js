@@ -8,9 +8,17 @@ vi.mock('../services/tags/store.js', () => ({
   tagsForMessages: vi.fn(), setManualTag: vi.fn(), copiesOfMessage: vi.fn(),
 }));
 
+vi.mock('../services/tags/labels.js', async (original) => ({
+  isReservedLabel: (await original()).isReservedLabel, listLabels: vi.fn(), labelsForMessages: vi.fn(), setLabel: vi.fn(),
+}));
+vi.mock('../services/ownership.js', () => ({ findOwnedMessages: vi.fn() }));
+vi.mock('../services/db.js', () => ({ query: vi.fn(), pool: {} }));
+
 import 'express-async-errors';
 import express from 'express';
 import * as store from '../services/tags/store.js';
+import * as labels from '../services/tags/labels.js';
+import { findOwnedMessages } from '../services/ownership.js';
 import routes from './tags.js';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -67,9 +75,9 @@ describe('messages', () => {
   it('validates and limits the batch lookup', async () => {
     expect((await call('GET', '/messages?ids=nope')).status).toBe(400);
     expect((await call('GET', `/messages?ids=${Array(201).fill(ID).join(',')}`)).status).toBe(400);
-    store.tagsForMessages.mockResolvedValue({ [ID]: [] });
+    labels.labelsForMessages.mockResolvedValue({ [ID]: [] });
     expect((await call('GET', `/messages?ids=${ID}`)).status).toBe(200);
-    expect(store.tagsForMessages).toHaveBeenCalledWith('u1', [ID]);
+    expect(labels.labelsForMessages).toHaveBeenCalledWith('u1', [ID]);
   });
 
   it('adds or removes a tag by hand, tells the open tabs, and 404s a message or tag that is not the user\'s', async () => {
@@ -108,5 +116,38 @@ describe('keeping other views in step', () => {
     store.updateDefinition.mockResolvedValue(null);
     await call('PATCH', `/definitions/${ID}`, { name: 'x' });
     expect(broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe('labels', () => {
+  it('refuses a mailbox name, a bad name and bad ids before touching any mail', async () => {
+    for (const name of ['', '   ', 'x'.repeat(81), 'a\u0000b', 'Inbox', 'trash', '[Gmail]/Work']) {
+      expect((await call('PUT', '/labels', { ids: [ID], name, applied: true })).status, name).toBe(400);
+    }
+    expect((await call('PUT', '/labels', { ids: [], name: 'Work', applied: true })).status).toBe(400);
+    expect((await call('PUT', '/labels', { ids: ['nope'], name: 'Work', applied: true })).status).toBe(400);
+    expect((await call('PUT', '/labels', { ids: [ID], name: 'Work' })).status).toBe(400);
+    expect(findOwnedMessages).not.toHaveBeenCalled();
+  });
+
+  it('labels only the user\'s own mail and tells the open tabs what changed', async () => {
+    findOwnedMessages.mockResolvedValue([]);
+    expect((await call('PUT', '/labels', { ids: [ID], name: 'Work', applied: true })).status).toBe(404);
+    expect(labels.setLabel).not.toHaveBeenCalled();
+
+    const own = [{ id: ID, account_id: 'g' }];
+    findOwnedMessages.mockResolvedValue(own);
+    labels.setLabel.mockResolvedValue({ messageIds: [ID], folders: [{ accountId: 'g', folder: 'Work' }], created: ['g'], failed: 0 });
+    expect((await call('PUT', '/labels', { ids: [ID, ID2], name: ' Work ', applied: true })).status).toBe(200);
+    expect(labels.setLabel).toHaveBeenCalledWith(expect.anything(), 'u1', own, 'Work', true);
+    expect(broadcast.mock.calls.map(([event]) => event.type)).toEqual(['tags_updated', 'folder_updated', 'folders_synced', 'tag_definitions_updated']);
+  });
+
+  it('says when some emails could not be labeled', async () => {
+    findOwnedMessages.mockResolvedValue([{ id: ID }, { id: ID2 }]);
+    labels.setLabel.mockResolvedValue({ messageIds: [ID], folders: [], created: [], failed: 1 });
+    const res = await call('PUT', '/labels', { ids: [ID, ID2], name: 'Work', applied: true });
+    expect(res.status).toBe(502);
+    expect((await res.json()).error).toContain('1 of 2');
   });
 });

@@ -1,18 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { selectedPickerMessage, labelPickerOptions, pickerNavigationDirection, executeLabelChoice } from './labelPicker.js';
-
-const account = { id: 'a1', enabled: true, folder_mappings: { archive: 'Archive' } };
-const folders = [
-  { path: 'INBOX', name: 'Inbox', special_use: '\\Inbox' },
-  { path: 'Sent', name: 'Sent', special_use: '\\Sent' },
-  { path: 'Trash', name: 'Trash', special_use: '\\Trash' },
-  { path: 'Archive', name: 'Archive' },
-  { path: 'Projects', name: 'Projects' },
-  { path: 'Action', name: 'Action' },
-  { path: 'Reference', name: 'Reference' },
-  { path: 'Disabled', name: 'Disabled', no_select: true },
-];
+import { selectedPickerMessage, labelsFor, labelTargets } from './labelPicker.js';
+import { labelFromQuery, labelQuery } from '../tags/labelQuery.js';
 
 test('picker captures selected message identity from a sidebar section', () => {
   const s = { selectedMessageId: 'rail', messages: [{ id: 'other' }], searchResults: [], threadMessages: {},
@@ -48,50 +37,32 @@ test('picker uses the active search row when its id also exists in the mailbox l
   assert.equal(captured.folder, 'Projects');
 });
 
-test('options stay in one account and exclude system folders', () => {
-  const options = labelPickerOptions(folders, account, 'Action');
-  assert.deepEqual(options.map(o => o.path), ['Projects', 'Reference']);
+test('a Gmail label is offered only for mail in its inbox, the app\'s own labels everywhere', () => {
+  const labels = [
+    { name: 'Clients', own: true, accountIds: [] },
+    { name: 'Receipts', own: false, accountIds: ['gmail-1'] },
+    { name: 'Travel', own: false, accountIds: ['gmail-2'] },
+  ];
+  const names = messages => labelsFor(labels, messages).map(label => label.name);
+  assert.deepEqual(names([{ account_id: 'gmail-1' }]), ['Clients', 'Receipts']);
+  assert.deepEqual(names([{ account_id: 'turbify' }]), ['Clients']);
+  assert.deepEqual(names([{ account_id: 'turbify' }, { account_id: 'gmail-2' }]), ['Clients', 'Travel']);
 });
 
-test('picker navigation accepts arrows and Ctrl+N/J/P/K only', () => {
-  assert.equal(pickerNavigationDirection({ key: 'ArrowDown' }), 1);
-  assert.equal(pickerNavigationDirection({ key: 'n', ctrlKey: true }), 1);
-  assert.equal(pickerNavigationDirection({ key: 'J', ctrlKey: true }), 1);
-  assert.equal(pickerNavigationDirection({ key: 'p', ctrlKey: true }), -1);
-  assert.equal(pickerNavigationDirection({ key: 'k', ctrlKey: true }), -1);
-  assert.equal(pickerNavigationDirection({ key: 'k', metaKey: true }), 0);
+test('a conversation is labeled whole: its own account, one copy of each email', async () => {
+  const getThread = async () => ({ messages: [
+    { id: 'm1', account_id: 'a1', folder: 'INBOX', message_id: '<one>' },
+    { id: 'duplicate', account_id: 'a1', folder: 'Archive', message_id: '<one>' },
+    { id: 'm2', account_id: 'a1', folder: 'INBOX', message_id: '<two>' },
+    { id: 'other', account_id: 'a2', folder: 'INBOX', message_id: '<three>' },
+  ] });
+  const thread = { id: 'm1', account_id: 'a1', folder: 'INBOX', thread_id: 'thread', message_count: 4 };
+  assert.deepEqual(await labelTargets([thread, { id: 'single', account_id: 'a2' }], getThread), ['m1', 'm2', 'single']);
+  assert.deepEqual(await labelTargets([{ ...thread, id: 'gone', account_id: 'a3' }], getThread), ['gone']);
 });
 
-test('choice copies captured message', async () => {
-  const calls = [];
-  const api = { copyMessage: async (...args) => calls.push(['copy', ...args]) };
-  const captured = { id: 'captured', account_id: 'a1', folder: 'INBOX' };
-  await executeLabelChoice(captured, { path: 'Projects' }, api);
-  assert.deepEqual(calls, [['copy', 'captured', 'Projects']]);
-});
-
-test('thread copy keeps account scope, skips existing target copies, and copies each message once', async () => {
-  const copied = [];
-  const api = {
-    getThread: async () => ({ messages: [
-      { id: 'm1', account_id: 'a1', folder: 'INBOX', message_id: '<one>' },
-      { id: 'duplicate', account_id: 'a1', folder: 'Archive', message_id: '<one>' },
-      { id: 'm2', account_id: 'a1', folder: 'INBOX', message_id: '<two>' },
-      { id: 'other', account_id: 'a2', folder: 'INBOX', message_id: '<three>' },
-    ] }),
-    copyMessage: async (...args) => copied.push(args),
-  };
-  await executeLabelChoice({ id: 'm1', account_id: 'a1', folder: 'INBOX', thread_id: 'thread', message_count: 4 },
-    { path: 'Projects' }, api);
-  assert.deepEqual(copied, [['m1', 'Projects'], ['m2', 'Projects']]);
-});
-
-test('thread copy falls back to the captured message when fetched rows have no copyable target', async () => {
-  const copied = [];
-  await executeLabelChoice({ id: 'captured', account_id: 'a1', folder: 'INBOX', thread_id: 'thread', message_count: 2 },
-    { path: 'Projects' }, {
-      getThread: async () => ({ messages: [{ id: 'other', account_id: 'a2', folder: 'INBOX' }] }),
-      copyMessage: async (...args) => copied.push(args),
-    });
-  assert.deepEqual(copied, [['captured', 'Projects']]);
+test('a label name survives the trip through the search box', () => {
+  for (const name of ['Invoices', 'Work/Clients', 'a "quoted" \\ name']) assert.equal(labelFromQuery(labelQuery(name)), name);
+  assert.equal(labelFromQuery('label:"Invoices" from:sam'), null);
+  assert.equal(labelFromQuery('invoices'), null);
 });

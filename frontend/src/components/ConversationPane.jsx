@@ -25,6 +25,8 @@ import { applyDeleteGuard } from '../utils/pendingDeletes.js';
 import { ActionBtn, ArchiveIcon, MoveIcon, SnoozeIcon, SpamIcon, PrintIcon, TrashIcon, useShortcutTitle } from './MessageActions.jsx';
 import { PluginSlot } from '../plugins/PluginSlot.jsx';
 import { shortcutBus } from '../utils/shortcutBus.js';
+import { LabelIcon, LabelPopover } from '../tags/LabelPicker.jsx';
+import { HeaderTags } from '../tags/TagPills.jsx';
 import { topOpenMessageWindow } from '../utils/messageHotkeys.js';
 
 // What the reader is told when an action finds nothing to take (runAction below). In the unified
@@ -317,6 +319,7 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
   // The GTD states of the open message: in the back bar when there is one, else in the toolbar.
   const headerMessage = selectedRow || messages.find(message => message.id === selectedMessageId)
     || newestConversationMessage(inAccount(messages, accountId));
+  const [labelAnchor, setLabelAnchor] = useState(null);
   const headerContext = { message: headerMessage, account: accounts.find(account => account.id === headerMessage?.account_id) };
   const hasBackBar = isMobile || listFirst;
   const threadSubject = newestConversationMessage(messages)?.subject;
@@ -376,10 +379,12 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
       {!hasBackBar && (
         <h2 style={{
           margin: 0, padding: '16px 20px 0', flexShrink: 0,
+          display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6,
           fontSize: 18, fontWeight: 600, lineHeight: 1.35, letterSpacing: '-0.01em',
           color: 'var(--text-primary)', overflowWrap: 'anywhere', background: 'var(--bg-secondary)',
         }}>
           {threadSubject && threadSubject !== '(no subject)' ? threadSubject : t('message.noSubject')}
+          {headerMessage && <HeaderTags message={headerMessage} />}
         </h2>
       )}
 
@@ -398,6 +403,10 @@ export default function ConversationPane({ threadId, folder, unified = false, ac
         <ActionBtn btnRef={moveButtonRef} onClick={e => openPicker(e, 'move')} label={t('contextMenu.moveToFolder')} title={withShortcut(t('contextMenu.moveToFolder'), 'moveToFolder')} touch={isMobile} popup expanded={picker?.view === 'move'}>
           <MoveIcon />
         </ActionBtn>
+        <ActionBtn onClick={e => setLabelAnchor(e.currentTarget)} label={t('tags.title')} touch={isMobile} popup expanded={Boolean(labelAnchor)}>
+          <LabelIcon />
+        </ActionBtn>
+        {labelAnchor && <LabelPopover messages={messages.map(m => ({ id: m.id, account_id: m.account_id }))} anchor={labelAnchor} onClose={() => setLabelAnchor(null)} />}
         <ActionBtn onClick={e => openPicker(e, 'snooze')} label={t('contextMenu.snooze.label')} touch={isMobile} popup expanded={picker?.view === 'snooze'}>
           <SnoozeIcon />
         </ActionBtn>

@@ -1,3 +1,5 @@
+import SidebarLabels from '../tags/SidebarLabels.jsx';
+import { labelFromQuery } from '../tags/labelQuery.js';
 import { useState, useEffect, useRef, useCallback, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import AccountMark from './AccountMark.jsx';
@@ -316,8 +318,9 @@ export default function Sidebar() {
     accountsReady,
     sidebarWidth,
     isSidebarResizing,
-    showContacts,
+    showContacts, searchQuery,
   } = useStore();
+  const labelOpen = labelFromQuery(searchQuery) !== null;
 
   const isMobile = useMobile();
   const { account: accountSlot } = useContext(TopBarSlots);
@@ -973,7 +976,7 @@ export default function Sidebar() {
             mailboxRow
             icon={UNIFIED_VIEW_ICONS[view]}
             label={t(UNIFIED_VIEW_LABELS[view])}
-            active={isUnified && selectedFolder === view && !showContacts}
+            active={isUnified && selectedFolder === view && !showContacts && !labelOpen}
             collapsed={sidebarCollapsed}
             badge={view === 'INBOX' ? unreadCounts.total : 0}
             badgeStale={view === 'INBOX' && !unreadCounts.complete}
@@ -1688,6 +1691,9 @@ export default function Sidebar() {
             </div>
           );
         })}
+
+        {/* Labels */}
+        {!sidebarCollapsed && accounts.some(account => account.enabled) && <SidebarLabels headingStyle={SECTION_STYLE} />}
       </nav>
 
       {/* Bottom — mobile: inline user section; desktop: user menu button */}

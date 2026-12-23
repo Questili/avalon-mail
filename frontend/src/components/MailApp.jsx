@@ -18,6 +18,7 @@ import { dispatchHoveredGtdShortcut } from '../utils/gtdHoveredRow.js';
 import { runMailboxShortcut, canRunMailboxShortcut, browserShortcutFallback } from '../utils/visibleMailboxes.js';
 import { canRunSelectedAction, canRunGlobalAction } from '../utils/shortcutApplicability.js';
 import { selectedPickerMessage } from '../utils/labelPicker.js';
+import { LabelPopover } from '../tags/LabelPicker.jsx';
 import { applyMarkRead } from '../utils/markRead.js';
 import { buildKeyMap, resolveShortcutAction, shortcutActionText, getEffectiveShortcuts, getGroupedActions, parseModKey, modLabel, SPECIAL_KEYS, SPECIAL_KEY_LABELS } from '../utils/defaultShortcuts.js';
 import Sidebar from './Sidebar.jsx';
@@ -765,7 +766,6 @@ export default function MailApp() {
       const message = selectedPickerMessage(useStore.getState());
       if (!message) return;
       setLabelPickerMessage(message);
-      setPaletteOpen(true);
     };
     shortcutBus.on('openLabelPicker', openPicker);
     return () => shortcutBus.off('openLabelPicker', openPicker);
@@ -1035,8 +1035,8 @@ export default function MailApp() {
       <NotificationToasts />
       <BusinessNotice hidden={composing || showAdmin || (isMobile && mobileSidebarOpen)} />
       <PluginRuntime />
-      <CommandPalette open={paletteOpen} labelPickerMessage={labelPickerMessage}
-        onClose={() => { setPaletteOpen(false); setLabelPickerMessage(null); }} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {labelPickerMessage && <LabelPopover messages={[labelPickerMessage]} onClose={() => setLabelPickerMessage(null)} />}
 
       {/* Keyboard shortcut help overlay — toggled by the '?' key */}
       {showShortcutHelp && (

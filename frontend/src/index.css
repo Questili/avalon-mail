@@ -836,3 +836,12 @@ body, #root {
 
 .reading-notices { padding: 14px 20px 0; }
 .reading-notices:empty { display: none; }
+
+.nav-label {
+  width: 100%; display: flex; align-items: center; gap: 11px; padding: 7px 12px; margin: 1px 0;
+  background: transparent; border: none; border-radius: 8px; cursor: pointer; text-align: left;
+  font: inherit; font-size: 13.5px; font-weight: 500; color: var(--text-secondary);
+  transition: background 0.1s, color 0.1s;
+}
+.nav-label:hover { background: var(--bg-tertiary); color: var(--text-primary); }
+.nav-label-active, .nav-label-active:hover { background: var(--bg-hover); color: var(--text-primary); }

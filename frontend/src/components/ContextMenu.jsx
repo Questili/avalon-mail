@@ -10,7 +10,7 @@ import { downloadEml } from '../utils/downloadEml.js';
 import { isSnoozed } from '../utils/snoozeActions.js';
 import { SNOOZE_DEFAULT_TIME, snoozeCustomUntil, snoozeDefaultDate, snoozeMaxDate, snoozeMinDate, snoozeTooFar, nextWeekStart, firstDayOfWeek, browserLocale } from '../utils/snoozeTimes.js';
 import { usePluginCollected } from '../plugins/PluginSlot.jsx';
-import TagMenu from '../tags/TagMenu.jsx';
+import LabelPicker from '../tags/LabelPicker.jsx';
 import MessageHeaderModal from './MessageHeaderModal.jsx';
 import FolderPathLabel from './FolderPathLabel.jsx';
 import { buildMovePickerSections, movePickerSectionHeading, movePickerFoldersEmpty, runMovePickerAction } from '../utils/folderDisplay.js';
@@ -26,6 +26,29 @@ import { pickerKeyDown } from '../utils/pickerKeys.js';
 
 // ─── Context Menu ─────────────────────────────────────────────────────────────
 const CATEGORIES = ['primary', 'newsletter', 'promotion', 'automated', 'social'];
+function LabelSubmenu({ message, onBack }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onBack}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 14px', cursor: 'pointer',
+          background: 'none', border: 'none', borderBottom: '1px solid var(--border-subtle)',
+          color: 'var(--text-secondary)', font: 'inherit', fontSize: 12,
+        }}
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ flexShrink: 0 }} aria-hidden="true">
+          <polyline points="15 18 9 12 15 6" />
+        </svg>
+        {t('tags.title')}
+      </button>
+      <LabelPicker messages={[message]} />
+    </>
+  );
+}
+
 const quoteSearchValue = value => `"${String(value).replace(/[\\"]/g, '\\$&')}"`;
 
 export default function ContextMenu({ x, y, message, onClose, onAction, defaultMoveView = false, defaultSnoozeView = false, variant = 'inbox', selectedText = '' }) {
@@ -314,7 +337,7 @@ export default function ContextMenu({ x, y, message, onClose, onAction, defaultM
         ...(menuPolicy.tags ? [{
           label: t('tags.title'),
           icon: <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"><path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>,
-          action: () => setPluginSubmenu(() => (onBack) => <TagMenu messageId={message.id} onBack={onBack} />),
+          action: () => setPluginSubmenu(() => (onBack) => <LabelSubmenu message={message} onBack={onBack} />),
           keepOpen: true,
           hasSubmenu: true,
         }] : []),

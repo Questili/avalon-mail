@@ -5,6 +5,7 @@ import { useStore } from '../store/index.js';
 import { getPluginMeta } from '../plugins/registry.js';
 import { PluginSlot } from '../plugins/PluginSlot.jsx';
 import TagsSettings from '../tags/TagsSettings.jsx';
+import { AI_SHOWN } from '../utils/features.js';
 import { newAiAction, AI_ACTION_LIMITS } from '../aiActions.js';
 import { useMobile } from '../hooks/useMobile.js';
 import { api } from '../utils/api.js';
@@ -5164,7 +5165,7 @@ function UsersAndInvitesPanel() {
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginLeft: 'auto', flexShrink: 0 }}>
               {/* Shown for every user, the admin included: AI may run on the admin's own subscription. */}
-              <button
+              {AI_SHOWN && <button
                 type="button"
                 role="switch"
                 aria-checked={u.aiEnabled !== false}
@@ -5188,7 +5189,7 @@ function UsersAndInvitesPanel() {
                   }} />
                 </span>
                 {u.aiEnabled !== false ? t('admin.users.aiOn') : t('admin.users.aiOff')}
-              </button>
+              </button>}
 
               <IconBtn onClick={() => setEditingUser(u)} title={t('admin.users.edit')}>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -7210,7 +7211,7 @@ function MailboxCleanupTab() {
 const TAB_GROUPS = [
   { id: 'mail', labelKey: 'admin.tabs.groupMail', tabIds: ['accounts', 'rules', 'categories', 'antispam', 'cleanup'] },
   { id: 'preferences', labelKey: 'admin.tabs.groupPreferences', tabIds: ['appearance', 'behavior', 'notifications', 'shortcuts', 'security'] },
-  { id: 'ai-extensions', labelKey: 'admin.tabs.groupAiExtensions', tabIds: ['ai-actions', 'ai', 'integrations', 'plugins'] },
+  { id: 'extensions', ...(AI_SHOWN ? { labelKey: 'admin.tabs.groupAiExtensions' } : { label: 'Extensions' }), tabIds: ['ai-actions', 'ai', 'integrations', 'plugins'] },
   { id: 'admin', labelKey: 'admin.tabs.groupAdmin', tabIds: ['users', 'sso', 'mail-signin', 'webhooks', 'backup'] },
 ];
 
@@ -7218,6 +7219,8 @@ const TAB_GROUPS = [
 // one of the user's own settings (#816).
 const ADMIN_GROUP_TAB_IDS = new Set(TAB_GROUPS.find(group => group.id === 'admin').tabIds);
 const showsAdminBadge = tab => Boolean(tab.adminOnly) && !ADMIN_GROUP_TAB_IDS.has(tab.id);
+
+const AI_TAB_IDS = ['ai-actions', 'ai'];
 
 const TABS = [
   // Mail
@@ -9184,8 +9187,9 @@ function makeSearchIndex(t) {
     { label: t('admin.integrations.google.title'), keywords: ['google', 'gmail', 'workspace', 'oauth', 'client id', 'sign in', 'email providers', 'mailbox'], tab: 'mail-signin', adminOnly: true, breadcrumb: t('admin.tabs.mailSignIn') },
     // Integrations
     { label: t('admin.integrations.todoist.title'), keywords: ['todoist', 'tasks', 'to-do', 'carddav', 'contacts sync'], tab: 'integrations', breadcrumb: tabLabel('integrations') },
-    { label: t('admin.ai.title'), keywords: ['ai', 'artificial intelligence', 'chatgpt', 'ollama', 'llm', 'language model', 'summarize', 'draft', 'compose assistant', 'openai', 'local ai', 'inference', 'gpt'], tab: 'ai', adminOnly: true, breadcrumb: tabLabel('ai') },
+    ...(AI_SHOWN ? [{ label: t('admin.ai.title'), keywords: ['ai', 'artificial intelligence', 'chatgpt', 'ollama', 'llm', 'language model', 'summarize', 'draft', 'compose assistant', 'openai', 'local ai', 'inference', 'gpt'], tab: 'ai', adminOnly: true, breadcrumb: tabLabel('ai') }] : []),
     { label: t('admin.plugins.title'), keywords: ['plugin', 'plugins', 'extension', 'extensions', 'add-on', 'addon', 'gtd', 'activate', 'enable feature', 'modules'], tab: 'plugins', breadcrumb: tabLabel('plugins') },
+    { label: t('tags.title'), keywords: ['label', 'labels', 'tag', 'tags', 'color', 'colour'], tab: 'categories', breadcrumb: tabLabel('categories') },
     { label: t('admin.categories.title'), keywords: ['categories', 'categorize', 'newsletter', 'promotion', 'social', 'automated', 'inbox tabs', 'sort emails', 'classify'], tab: 'categories', breadcrumb: tabLabel('categories') },
     { label: t('admin.categories.gtdReveal'), keywords: ['gtd', 'todo', 'getting things done', 'watch', 'delegated', 'someday', 'reference', 'next action', 'waiting', 'inbox zero', 'pet'], tab: 'categories', subtab: 'gtd', breadcrumb: `${tabLabel('categories')} › ${t('admin.categories.gtdReveal')}` },
     // Security
@@ -9251,7 +9255,7 @@ export default function AdminPanel() {
   const { t } = useTranslation();
   const { setShowAdmin, adminTab, setAdminTab, user, fontSize } = useStore();
   const isMobile = useMobile();
-  const visibleTabs = TABS.filter(tab => (!tab.adminOnly || user?.isAdmin) && (!tab.mobileHidden || !isMobile));
+  const visibleTabs = TABS.filter(tab => (AI_SHOWN || !AI_TAB_IDS.includes(tab.id)) && (!tab.adminOnly || user?.isAdmin) && (!tab.mobileHidden || !isMobile));
 
   const tabScrollRef = useRef(null);
   const [tabRightOverflow, setTabRightOverflow] = useState(false);
@@ -9359,8 +9363,8 @@ export default function AdminPanel() {
       {adminTab === 'behavior' && <BehaviorTab />}
       {adminTab === 'notifications' && <NotificationsTab />}
       {adminTab === 'shortcuts' && !isMobile && <ShortcutsTab />}
-      {adminTab === 'ai' && <AISection />}
-      {adminTab === 'ai-actions' && <AiActionsTab />}
+      {AI_SHOWN && adminTab === 'ai' && <AISection />}
+      {AI_SHOWN && adminTab === 'ai-actions' && <AiActionsTab />}
       {adminTab === 'plugins' && <PluginsSection onNavigate={navigateTo} />}
       {adminTab === 'about' && <AboutTab />}
     </>
@@ -9500,7 +9504,7 @@ export default function AdminPanel() {
                   borderTop: gi === 0 ? 'none' : '1px solid var(--border-subtle)',
                   marginTop: gi === 0 ? 0 : 4,
                 }}>
-                  {t(group.labelKey)}
+                  {group.label || t(group.labelKey)}
                 </div>
                 {groupTabs.map(tab => {
                   const isActive = adminTab === tab.id && !searchResults;

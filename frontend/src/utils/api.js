@@ -1,3 +1,4 @@
+import { AI_SHOWN } from './features.js';
 import { orderedRead } from './readOrder.js';
 
 const BASE = '/api';
@@ -649,7 +650,7 @@ export const api = {
     saveConfig: (data) => request('PATCH', '/admin/ai', data),
     deleteConfig: () => request('DELETE', '/admin/ai'),
     test: () => request('POST', '/admin/ai/test'),
-    status: () => request('GET', '/ai/status'),
+    status: async () => (AI_SHOWN ? request('GET', '/ai/status') : { enabled: false }),
     chat: streamAiChat,
     codex: {
       start: () => request('POST', '/admin/ai/codex/device'),
@@ -709,6 +710,8 @@ export const api = {
   tagUpdate: (id, patch) => request('PATCH', `/tags/definitions/${id}`, patch),
   tagDelete: (id) => request('DELETE', `/tags/definitions/${id}`),
   tagsForMessages: (ids) => request('GET', `/tags/messages?ids=${ids.join(',')}`),
+  labels: () => request('GET', '/tags/labels'),
+  labelSet: (ids, name, applied) => request('PUT', '/tags/labels', { ids, name, applied }),
   tagSet: (messageId, tagId, applied) => request('PUT', `/tags/messages/${messageId}/tags/${tagId}`, { applied }),
 
   // GTD — Inbox-Zero pet. Import uploads your own pet (pet.json text + a base64 spritesheet)

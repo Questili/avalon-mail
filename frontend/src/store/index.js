@@ -34,6 +34,7 @@ import { createPrefSaveQueue } from '../utils/prefSaveQueue.js';
 import { compareListOrder, isDefaultListOrder, listOrderFor, listSortKey } from '../utils/listSort.js';
 import { isThreadedList, listRowKey, uniqueListRows } from '../utils/listRows.js';
 import { isRoleView } from '../utils/roleViews.js';
+import { labelFromQuery, labelQuery } from '../tags/labelQuery.js';
 
 // Accumulate rapid preference changes and flush at most once per second. The queue itself
 // lives in prefSaveQueue.js so its behaviour is testable without a network or a DOM.
@@ -453,11 +454,17 @@ export const useStore = create((set, get) => ({
         threadMessages: {},
         showContacts: false,
         roleViewFolders: null,
-        ...(navChanged && wasScopedSearch ? { searchQuery: '' } : {}),
+        ...((navChanged && wasScopedSearch) || labelFromQuery(state.searchQuery) ? { searchQuery: '' } : {}),
       };
     });
   },
 
+
+  // Everything with a label, in every inbox. Going anywhere else in the sidebar closes it again.
+  openLabel: (name) => {
+    get().setSelectedAccount(null, 'INBOX');
+    get().setSearchQuery(labelQuery(name));
+  },
 
   // Messages
   messages: [],

@@ -6,6 +6,7 @@ import { api } from '../utils/api.js';
 
 const BATCH_MS = 40;
 const MAX_IDS = 200;
+const NO_TAGS = [];
 
 export const useTagStore = create(() => ({ byMessage: {}, definitionsRevision: 0 }));
 
@@ -34,16 +35,13 @@ export function requestTags(id) {
   if (!timer) timer = setTimeout(flush, BATCH_MS);
 }
 
-// Refetch the tags of the given messages. Only rows already held are refetched; the rest are fetched
-// when they first show.
+// Refetch the tags of the given messages. Only rows already held are refetched, and they show what they
+// had until the answer comes; the rest are fetched when they first show.
 export function invalidateTags(ids) {
-  const held = ids.filter((id) => useTagStore.getState().byMessage[id] !== undefined);
-  useTagStore.setState((s) => {
-    const next = { ...s.byMessage };
-    for (const id of held) delete next[id];
-    return { byMessage: next };
-  });
-  for (const id of held) requestTags(id);
+  for (const id of ids) {
+    if (useTagStore.getState().byMessage[id] !== undefined) wanted.add(id);
+  }
+  if (wanted.size && !timer) timer = setTimeout(flush, BATCH_MS);
 }
 
 // A tag definition changed (renamed, recolored or deleted): every pill on screen may be stale.
@@ -59,7 +57,7 @@ export function clearTagCache() {
 export function useMessageTags(messageId) {
   const tags = useTagStore((s) => s.byMessage[messageId]);
   useEffect(() => { if (messageId) requestTags(messageId); }, [messageId]);
-  return tags || [];
+  return tags || NO_TAGS;
 }
 
 // The list of tag definitions is fetched by several screens at once (the settings and the picker).
